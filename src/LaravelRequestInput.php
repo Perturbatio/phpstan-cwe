@@ -10,7 +10,6 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PHPStan\Analyser\Scope;
 use PHPStan\Reflection\ReflectionProvider;
-use PHPStan\Type\ObjectType;
 use PHPStan\Type\TypeCombinator;
 
 final class LaravelRequestInput
@@ -54,8 +53,21 @@ final class LaravelRequestInput
             return true;
         }
 
-        return (new ObjectType('Illuminate\Http\Request'))
-            ->isSuperTypeOf(TypeCombinator::removeNull($scope->getType($expression)))->yes();
+        $type = TypeCombinator::removeNull($scope->getType($expression));
+        foreach ($type->getObjectClassNames() as $className) {
+            if (strcasecmp($className, 'Illuminate\\Http\\Request') === 0) {
+                return true;
+            }
+
+            if ($this->reflectionProvider->hasClass($className)
+                && $this->reflectionProvider->getClass($className)
+                    ->isSubclassOf('Illuminate\\Http\\Request')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isRequestHelper(Expr\FuncCall $call, Scope $scope): bool

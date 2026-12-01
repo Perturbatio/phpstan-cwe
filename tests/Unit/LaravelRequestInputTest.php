@@ -118,6 +118,29 @@ it('supports nullable typed request receivers', function (): void {
     ))->toBeTrue();
 });
 
+it('recognizes request subclasses and rejects classes that are not request subclasses', function (
+    string $className,
+    bool $hasInput,
+): void {
+    if ($className === 'App\Http\Requests\CustomRequest'
+        && !class_exists($className)
+    ) {
+        eval('namespace App\Http\Requests; class CustomRequest extends \Illuminate\Http\Request {}');
+    }
+    $provider = $this->createReflectionProvider();
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new ObjectType($className));
+
+    expect((new LaravelRequestInput($provider))->isInput(
+        new Expr\MethodCall(new Expr\Variable('request'), 'input'),
+        $scope,
+    ))->toBe($hasInput);
+})->with([
+    'request subclass' => ['App\Http\Requests\CustomRequest', true],
+    'known class without request inheritance' => ['stdClass', false],
+    'unknown class' => ['App\Http\Requests\UnknownRequest', false],
+]);
+
 it('does not classify unrelated nodes, methods, or callable references as input', function (Node $node): void {
     expect($this->requestInput->isInput($node, $this->scope))->toBeFalse();
 })->with([

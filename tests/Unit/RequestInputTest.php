@@ -20,10 +20,75 @@ use PHPStan\Type\Constant\ConstantIntegerType;
 use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\MixedType;
 use PHPStan\Type\NullType;
+use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
 use PHPStan\Type\UnionType;
 
 covers(RequestInput::class);
+
+it('disables Laravel input by default in file path checks', function (): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php request("path");');
+    $scope = $this->createStub(Scope::class);
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturn('request');
+
+    expect(RequestInput::inFilePath(
+        $nodes[0]->expr,
+        $scope,
+        $provider,
+    ))->toBeFalse();
+});
+
+it('finds input in file paths with the configured source and result rules', function (
+    string $expression,
+    bool $includeLaravelInput,
+    bool $hasInput,
+): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $expression . ';');
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new ObjectType('Illuminate\\Http\\Request'));
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturnCallback(
+        static fn (Name $name): string => $name->toString(),
+    );
+
+    expect(RequestInput::inFilePath(
+        $nodes[0]->expr,
+        $scope,
+        $provider,
+        null,
+        $includeLaravelInput,
+    ))->toBe($hasInput);
+})->with([
+    'PHP superglobal' => ['$_GET["path"]', false, true],
+    'Laravel helper disabled' => ['request("path")', false, false],
+    'Laravel helper enabled' => ['request("path")', true, true],
+    'typed request method enabled' => ['$request->input("path")', true, true],
+    'typed request method disabled' => ['$request->input("path")', false, false],
+    'numeric cast remains input' => ['(int) $_GET["path"]', false, true],
+    'HTML escaping does not protect a path' => ['htmlspecialchars($_GET["path"])', false, true],
+    'anonymous function is not executed' => ['fn () => $_GET["path"]', false, false],
+    'ternary condition selects fixed paths' => [
+        '$_GET["selector"] === "help" ? "help.php" : "home.php"',
+        false,
+        false,
+    ],
+    'ternary result supplies the path' => [
+        '$page === "help" ? $_GET["path"] : "home.php"',
+        false,
+        true,
+    ],
+    'match selector selects fixed paths' => [
+        'match ($_GET["selector"]) { "help" => "help.php", default => "home.php" }',
+        false,
+        false,
+    ],
+    'match result supplies the path' => [
+        'match ($page) { "help" => $_GET["path"], default => "home.php" }',
+        false,
+        true,
+    ],
+]);
 
 it('finds request input in child nodes but not in numeric casts or node names', function (Node $node, bool $hasInput): void {
     expect(RequestInput::inSql($node))->toBe($hasInput);
