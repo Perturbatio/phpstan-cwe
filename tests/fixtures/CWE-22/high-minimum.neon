@@ -1,0 +1,6 @@
+includes:
+    - ../../../config/cwe22.neon
+
+parameters:
+    phpstanCwe:
+        minProbability: 81

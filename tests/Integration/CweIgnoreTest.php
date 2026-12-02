@@ -36,6 +36,7 @@ PHP;
 function ignoreRuleCases(): array
 {
     return [
+        'CWE-22' => ['config' => 'config/cwe22.neon', 'cwe' => 22, 'prelude' => '', 'statement' => "file_get_contents(\$_GET['path']);", 'changed' => "file_get_contents(\$_POST['path']);", 'suffix' => ''],
         'CWE-78' => ['config' => 'config/cwe78.neon', 'cwe' => 78, 'prelude' => '', 'statement' => "exec(\$_GET['command']);", 'changed' => "exec(\$_POST['command']);", 'suffix' => ''],
         'CWE-79' => ['config' => 'config/cwe79.neon', 'cwe' => 79, 'prelude' => '', 'statement' => "echo \$_GET['name'];", 'changed' => "echo \$_POST['name'];", 'suffix' => ''],
         'CWE-89' => ['config' => 'config/cwe89.neon', 'cwe' => 89, 'prelude' => '', 'statement' => "mysqli_query(\$link, 'SELECT ' . \$_GET['id']);", 'changed' => "mysqli_query(\$link, 'SELECT ' . \$_POST['id']);", 'suffix' => ''],

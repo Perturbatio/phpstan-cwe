@@ -1,7 +1,6 @@
 # Package ignore annotations with fingerprints
 
-All rules in this package (CWE-78, CWE-79 in PHP and Blade, CWE-89, CWE-95,
-CWE-98, and CWE-306) support the `@phpstan-ignore` annotation. Use it to suppress one
+All rules in this package support the `@phpstan-ignore` annotation. Use it to suppress one
 finding after you check that the code is safe.
 
 Put a dot between the rule identifier and the fingerprint. The package checks
@@ -15,7 +14,7 @@ in PHP code.
 shell_exec($command);
 ```
 
-- `cweNN` is the CWE number of the rule: `cwe78`, `cwe79`, `cwe89`, `cwe95`,
+- `cweNN` is the CWE number of the rule: `cwe22`, `cwe78`, `cwe79`, `cwe89`, `cwe95`,
   `cwe98`, or `cwe306`.
 - `<fingerprint>` is the 64-character hash from the report tip. Copy it from
   the tip. A fingerprint is lower-case hexadecimal.
@@ -55,6 +54,7 @@ change it.
 
 | Rule | Identity |
 | --- | --- |
+| CWE-22 | Function or method name, closure position, and file path expression |
 | CWE-78 | Function or method name, sink expression, and the detected facts (request input, fixed text, assignment) |
 | CWE-79 PHP | Function or method name, closure position, and printed expression |
 | CWE-79 Blade | Normalised raw echo expression |

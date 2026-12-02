@@ -1,0 +1,15 @@
+services:
+    phpstanCwe.ignoreCollector:
+        class: Perturbatio\PhpstanCwe\Ignore\CweIgnoreCollector
+        tags:
+            - phpstan.collector
+    phpstanCwe.cwe22Collector:
+        class: Perturbatio\PhpstanCwe\Rules\Cwe22\Cwe22Collector
+        tags:
+            - phpstan.collector
+    phpstanCwe.cwe22Rule:
+        class: Perturbatio\PhpstanCwe\Rules\Cwe22\Cwe22Rule
+        arguments:
+            minProbability: %phpstanCwe.minProbability%
+        tags:
+            - phpstan.rules.rule

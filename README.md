@@ -28,7 +28,7 @@ composer require --dev perturbatio/phpstan-cwe
 
 Add the extension to your `phpstan.neon`. Set `paths` to the code you want
 PHPStan to analyse. The full extension enables all rules, including the
-Laravel-only CWE-306 rule.
+Laravel-specific checks.
 
 ```neon
 includes:
@@ -77,6 +77,11 @@ of `extension.neon`. For example, this file enables the PHP HTML rule:
 includes:
     - vendor/perturbatio/phpstan-cwe/config/cwe79.neon
 ```
+
+Use `config/cwe22.neon` for native PHP file functions. Use
+`config/cwe22-laravel.neon` to also check Laravel request input and supported
+Laravel filesystem calls. See the [CWE-22 rule document](src/Rules/Cwe22/Cwe22Rule.md)
+for supported cases and known limits.
 
 Rule configuration files are grouped as follows:
 
@@ -150,10 +155,14 @@ An ignore annotation with no matching raw echo gets a report. See the
 
 [More Information](docs/more-information.md)
 
+For a step-by-step guide to adding a rule, see the
+[CWE rule tutorial](docs/creating-a-cwe-rule.md).
+
 Current rules implemented:
 
 | CWE     | Description                                    |
 |---------|------------------------------------------------|
+| CWE-22  | Path traversal                                 |
 | CWE-78  | Command injection                              |
 | CWE-79  | Cross-site scripting (XSS)                     |
 | CWE-89  | SQL injection                                  |

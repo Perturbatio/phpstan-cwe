@@ -11,8 +11,33 @@ use PHPStan\Parser\Parser;
 
 final class CweIgnoreParser implements Parser
 {
-    public function __construct(private readonly Parser $parser)
+    private readonly string $annotationPattern;
+
+    /**
+     * @param array<int, string>|false|null $ruleFiles
+     */
+    public function __construct(private readonly Parser $parser, array|false|null $ruleFiles = null)
     {
+        if ($ruleFiles === null) {
+            $ruleFiles = glob(__DIR__ . '/../Rules/Cwe*/Cwe*Rule.php');
+        }
+        if ($ruleFiles === false || $ruleFiles === []) {
+            throw new \RuntimeException('Cannot find CWE rule files for ignore annotations.');
+        }
+
+        $cweNumbers = [];
+        foreach ($ruleFiles as $ruleFile) {
+            if (preg_match('/\ACwe(\d+)\z/', basename(dirname($ruleFile)), $matches) === 1) {
+                $cweNumbers[] = $matches[1];
+            }
+        }
+        if ($cweNumbers === []) {
+            throw new \RuntimeException('Cannot find CWE numbers for ignore annotations.');
+        }
+
+        $this->annotationPattern = '/\AphpstanCwe\.cwe(?:'
+            . implode('|', array_unique($cweNumbers))
+            . ')\.[a-z0-9.]+\z/i';
     }
 
     public function parseFile(string $file): array
@@ -47,11 +72,10 @@ final class CweIgnoreParser implements Parser
                 if ($ignoreAnnotations === null) {
                     continue;
                 }
-
                 $remaining = array_values(array_filter(
                     $ignoreAnnotations,
-                    static fn (string|array $ignore): bool => preg_match(
-                        '/\AphpstanCwe\.cwe(?:78|79|89|95|98|306)\.[a-z0-9.]+\z/i',
+                    fn (string|array $ignore): bool => preg_match(
+                        $this->annotationPattern,
                         is_string($ignore) ? $ignore : $ignore['name'],
                     ) !== 1,
                 ));

@@ -290,6 +290,39 @@ final class RequestInput
     }
 
     /**
+     * Find request input in a file path.
+     *
+     * @param  Node  $node
+     * @param  Scope  $scope
+     * @param  ReflectionProvider  $reflectionProvider
+     * @param  (callable(string): bool)|null  $isAssignedInput
+     * @param  bool  $includeLaravelInput
+     * @return bool
+     */
+    public static function inFilePath(
+        Node $node,
+        Scope $scope,
+        ReflectionProvider $reflectionProvider,
+        ?callable $isAssignedInput = null,
+        bool $includeLaravelInput = false,
+    ): bool {
+        $laravelRequestInput = $includeLaravelInput ? new LaravelRequestInput($reflectionProvider) : null;
+
+        return self::contains(
+            $node,
+            null,
+            $laravelRequestInput === null
+                ? null
+                : static fn (Node $source): bool => $laravelRequestInput->isInput($source, $scope),
+            $isAssignedInput,
+            true,
+            null,
+            false,
+            true,
+        );
+    }
+
+    /**
      * @param array<Node> $nodes
      * @param (callable(FuncCall): bool)|null $isSafeHtmlEscape
      * @param (callable(Node): bool)|null $isAdditionalRequestInput

@@ -254,6 +254,21 @@ Use Pest v5. Also use the `pest-testing` skill when you write tests.
 
 - Put tests that use PHPStan in `tests/Integration`.
 - Put tests for classes that do not need PHPStan in `tests/Unit`.
+- Test collectors directly in the Pest process. CLI integration tests run
+  PHPStan in a separate process and do not give Pest mutation coverage for
+  the collector.
+- Assert the complete collector event when it is part of the rule contract.
+  Check its kind, scope, offsets, expression, request facts, and variable
+  dependencies as applicable. Check all events when a call has more than one
+  sink.
+- For each sink, test positional and named arguments. For operations with
+  two paths, test the source and target positions independently.
+- Test each condition with positive and negative cases. Include receiver
+  types, dynamic and unresolved names, first-class callables, and case
+  variations where they apply.
+- For request input, test Laravel detection both enabled and disabled.
+  Check selectors and returned values separately. Test accepted protections
+  and operations that must not count as protection.
 - Rule tests use a class that extends `PHPStan\Testing\RuleTestCase` and
   `uses()` for that class. The class must not be `final`.
 - Check the exact message and line for each report in a rule test.
@@ -264,6 +279,8 @@ Use Pest v5. Also use the `pest-testing` skill when you write tests.
 - Check the identifier, severity, score, MITRE link, file, line, and
   `ignorable` value.
 - Test the full extension and the one-rule NEON file.
+- Use the `pest-mutation-testing` skill to check changed rule code before
+  you finish. Keep all relevant tests available for the mutation run.
 - Run these commands before you finish:
 
 ```sh

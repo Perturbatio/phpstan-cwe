@@ -9,6 +9,25 @@ license: MIT
 Use this skill to find and fix mutation test failures in this package. Write
 all comments and documents in ASD-STE100 Simplified Technical English.
 
+## Prevent escaped and uncovered mutations
+
+- Write tests for each changed branch before the mutation run. Check the
+  result, not only that the code ran.
+- Test each condition independently with positive and negative cases. Check
+  boundaries, argument positions, named arguments, case variations, and
+  unsupported inputs where they apply.
+- Assert complete returned facts when callers depend on them. Check each
+  item when a call can return more than one result.
+- Test code directly in the Pest process. A CLI integration test can check
+  end-to-end behaviour, but code that runs only in its subprocess does not
+  give Pest mutation coverage.
+- For CWE collectors and rules, use the test checklist in the `cwe-rules`
+  skill.
+
+These practices reduce uncovered and escaped mutations. They do not reduce
+the number of mutations that Pest generates. Do not remove necessary checks
+or ignore behavioural mutations to improve the score.
+
 ## Run mutation tests
 
 Focus mutation testing on the rule currently being changed. Include its
