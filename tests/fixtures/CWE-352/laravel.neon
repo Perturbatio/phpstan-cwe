@@ -1,0 +1,7 @@
+includes:
+    - ../../../config/cwe352-laravel.neon
+
+parameters:
+    phpstanCwe:
+        cwe352MiddlewareAliases:
+            csrf: App\Http\Middleware\VerifyCsrfToken

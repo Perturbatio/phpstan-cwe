@@ -1,0 +1,9 @@
+includes:
+    - ../../../extension.neon
+
+parameters:
+    phpstanCwe:
+        cwe306CriticalOperations:
+            - App\Actions\NeverCalled::run
+        cwe352MiddlewareAliases:
+            csrf: App\Http\Middleware\VerifyCsrfToken

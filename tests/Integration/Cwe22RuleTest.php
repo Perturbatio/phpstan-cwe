@@ -70,7 +70,7 @@ Route::get('files/{file}', function ($file) {
         abort(404);
     }
     return response()->file($file);
-})->where('file', '.*');
+})->where('file', '.*')->middleware('web');
 PHP;
 
     try {

@@ -46,7 +46,7 @@ jobs:
       run: composer test:coverage:check -- --no-tia --parallel
 
     - name: Check mutation score
-      run: composer test:mutation:check -- --no-tia --parallel
+      run: composer test:mutation:check -- --no-tia --mutate-diff=origin/main --parallel
 #    - name: Check mutation score - logging memory usage
 #      shell: bash
 #      run: |

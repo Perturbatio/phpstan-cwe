@@ -18,6 +18,20 @@ function withoutFingerprint(string $message): string
 }
 
 /**
+ * Removes CWE-352 reports from assertions for other rules.
+ *
+ * @param list<array<string, mixed>> $messages
+ * @return list<array<string, mixed>>
+ */
+function withoutCwe352Reports(array $messages): array
+{
+    return array_values(array_filter(
+        $messages,
+        static fn (array $message): bool => ($message['identifier'] ?? null) !== 'phpstanCwe.cwe352',
+    ));
+}
+
+/**
  * Performs a PHPStan analysis with the given config and fixture, and returns the decoded JSON output
  *
  * @param  string  $config  Path to the PHPStan config file, relative to the project root
