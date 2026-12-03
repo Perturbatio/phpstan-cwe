@@ -38,6 +38,14 @@ on the route and in closure route groups. A recognised `withoutMiddleware()`
 exclusion removes the matching protection. The rule does not start Laravel
 or read the application's middleware configuration.
 
+For a reported route with `auth:sanctum`, the report tip asks you to check
+the Sanctum authentication and stateful middleware configuration. If the
+route accepts session cookies, check that CSRF token validation applies and
+that the route is not excluded. `auth:sanctum` alone does not establish
+which authentication method the route accepts or whether CSRF protection
+applies. The rule detects it only in middleware declarations that it can
+read on the route or in closure route groups.
+
 ## Configuration
 
 Include the individual configuration instead of `extension.neon`:

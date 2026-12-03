@@ -1,0 +1,21 @@
+services:
+    phpstanCwe.ignoreCollector:
+        class: Perturbatio\PhpstanCwe\Ignore\CweIgnoreCollector
+        tags:
+            - phpstan.collector
+    -
+        class: Perturbatio\PhpstanCwe\Blade\AnalysedFileCollector
+        tags:
+            - phpstan.collector
+    -
+        class: Perturbatio\PhpstanCwe\Rules\Cwe352\LaravelCsrfScanner
+        arguments:
+            middlewareAliases: %phpstanCwe.cwe352MiddlewareAliases%
+    -
+        class: Perturbatio\PhpstanCwe\Rules\Cwe352\Cwe352LaravelRule
+        arguments:
+            parser: @currentPhpVersionSimpleDirectParser
+            scanner: @Perturbatio\PhpstanCwe\Rules\Cwe352\LaravelCsrfScanner
+            minProbability: %phpstanCwe.minProbability%
+        tags:
+            - phpstan.rules.rule

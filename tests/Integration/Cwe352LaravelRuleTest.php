@@ -29,3 +29,18 @@ it('loads the Laravel CSRF rule from the full extension', function (): void {
         'phpstanCwe.cwe352',
     ]);
 });
+
+it('shows Sanctum guidance in PHPStan reports', function (string $config): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-352/sanctum.php');
+    $messages = $result['files'][dirname(__DIR__) . '/fixtures/CWE-352/sanctum.php']['messages'];
+
+    expect($result['totals']['file_errors'])->toBe(2)
+        ->and(array_column($messages, 'line'))->toBe([5, 6])
+        ->and($messages[0]['identifier'])->toBe('phpstanCwe.cwe352')
+        ->and($messages[0]['message'])->toContain('Probability: 55%')
+        ->and($messages[0]['tip'])->toContain('Check the Sanctum authentication and stateful middleware configuration.', 'CSRF token validation', 'bearer-token-only', '@phpstan-ignore phpstanCwe.cwe352.')
+        ->and($messages[1]['tip'])->not->toContain('Sanctum');
+})->with([
+    'individual configuration' => 'tests/fixtures/CWE-352/laravel.neon',
+    'full extension' => 'tests/fixtures/CWE-352/extension.neon',
+]);

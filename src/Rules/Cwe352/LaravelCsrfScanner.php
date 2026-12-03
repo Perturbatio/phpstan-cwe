@@ -15,8 +15,8 @@ use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 
 /**
- * @phpstan-type Finding array{line: int, identity: string, probability: int}
- * @phpstan-type ScannedFinding array{file: string, line: int, identity: string, probability: int}
+ * @phpstan-type Finding array{line: int, identity: string, probability: int, usesSanctum?: bool}
+ * @phpstan-type ScannedFinding array{file: string, line: int, identity: string, probability: int, usesSanctum?: bool}
  */
 final class LaravelCsrfScanner
 {
@@ -53,6 +53,7 @@ final class LaravelCsrfScanner
                 'line' => $finding['line'],
                 'identity' => $finding['identity'],
                 'probability' => $finding['probability'],
+                ...isset($finding['usesSanctum']) ? ['usesSanctum' => $finding['usesSanctum']] : [],
             ];
         }
 
@@ -197,11 +198,16 @@ final class LaravelCsrfScanner
             return;
         }
         if ($group !== null) {
+            $effectiveMiddleware = array_filter(
+                $middleware,
+                fn (string $name): bool => !$this->isExcluded($name, $excludedMiddleware),
+            );
             $this->findings[] = [
                 'file' => $file,
                 'line' => $base->getStartLine(),
                 'identity' => 'dynamic route group',
                 'probability' => 35,
+                ...$this->usesSanctum($effectiveMiddleware) ? ['usesSanctum' => true] : [],
             ];
             return;
         }
@@ -237,7 +243,21 @@ final class LaravelCsrfScanner
             'line' => $registrationCall->getStartLine(),
             'identity' => $identity,
             'probability' => $probability,
+            ...$this->usesSanctum($effectiveMiddleware) ? ['usesSanctum' => true] : [],
         ];
+    }
+
+    /** @param array<int, string> $middleware */
+    private function usesSanctum(array $middleware): bool
+    {
+        foreach ($middleware as $name) {
+            $parts = explode(':', $name, 2);
+            if ($parts[0] === 'auth' && isset($parts[1]) && in_array('sanctum', explode(',', $parts[1]), true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<int, string> $middleware */

@@ -77,6 +77,32 @@ it('does not parse files when PHPStan has no analyzed files', function (): void 
     expect($rule->processNode(new CollectedDataNode([], false), $this->createStub(Scope::class)))->toBe([]);
 });
 
+it('adds Sanctum guidance only to findings with Sanctum authentication', function (): void {
+    $nodes = (new ParserFactory())->createForNewestSupportedVersion()->parse(<<<'PHP'
+<?php
+use Illuminate\Support\Facades\Route;
+Route::post('/sanctum', fn () => null)->middleware('auth:sanctum');
+Route::post('/other', fn () => null)->middleware('auth:api');
+PHP);
+    $file = dirname(__DIR__) . '/fixtures/CWE-352/laravel.php';
+    $reports = makeCwe352Rule($nodes)->processNode(
+        new CollectedDataNode([$file => [AnalysedFileCollector::class => [true]]], false),
+        $this->createStub(Scope::class),
+    );
+    $sanctumFingerprint = CweFingerprint::make(352, [$file, "post('/sanctum')"]);
+    $otherFingerprint = CweFingerprint::make(352, [$file, "post('/other')"]);
+
+    expect($reports)->toHaveCount(2)
+        ->and($reports[0]->getLine())->toBe(3)
+        ->and($reports[0]->getIdentifier())->toBe('phpstanCwe.cwe352')
+        ->and($reports[0]->getMetadata()['probability'])->toBe(55)
+        ->and($reports[0]->getTip())->toBe(
+            'Check the Sanctum authentication and stateful middleware configuration. If the route accepts session cookies, check that CSRF token validation applies and that the route is not excluded. If the route is bearer-token-only, check that cookies cannot authenticate requests.'
+            . "\n" . \Perturbatio\PhpstanCwe\Ignore\CweIgnoreSet::tip(352, $sanctumFingerprint, 'this route'),
+        )
+        ->and($reports[1]->getTip())->toBe(\Perturbatio\PhpstanCwe\Ignore\CweIgnoreSet::tip(352, $otherFingerprint, 'this route'));
+});
+
 it('keeps the minimum probability default at zero', function (): void {
     $parameter = (new ReflectionMethod(Cwe352LaravelRule::class, '__construct'))->getParameters()[2];
     $rule = new Cwe352LaravelRule($this->createStub(Parser::class), new LaravelCsrfScanner());

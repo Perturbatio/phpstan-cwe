@@ -53,6 +53,11 @@ final class Cwe352LaravelRule implements Rule
                 if (!CweReport::isEnabled($this->minProbability, $finding['probability'])) {
                     continue;
                 }
+                $tip = CweIgnoreSet::tip(352, $fingerprint, 'this route');
+                if ($finding['usesSanctum'] ?? false) {
+                    $tip = 'Check the Sanctum authentication and stateful middleware configuration. If the route accepts session cookies, check that CSRF token validation applies and that the route is not excluded. If the route is bearer-token-only, check that cookies cannot authenticate requests.'
+                        . "\n" . $tip;
+                }
                 $reports[] = CweReport::make(
                     352,
                     sprintf('Laravel route %s has no recognised CSRF protection.', $finding['identity']),
@@ -60,7 +65,7 @@ final class Cwe352LaravelRule implements Rule
                     $finding['probability'],
                     $file,
                     $finding['line'],
-                    CweIgnoreSet::tip(352, $fingerprint, 'this route'),
+                    $tip,
                     $fingerprint,
                 );
             }

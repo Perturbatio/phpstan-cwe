@@ -129,6 +129,44 @@ PHP, [
     ]);
 });
 
+it('marks effective Sanctum authentication on route and group findings', function (): void {
+    $findings = csrfScan(<<<'PHP'
+use Illuminate\Support\Facades\Route;
+Route::post('/direct', fn () => null)->middleware('auth:sanctum');
+Route::post('/multiple', fn () => null)->middleware(['auth:web,sanctum']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/inherited', fn () => null);
+    Route::post('/excluded', fn () => null)->withoutMiddleware('auth:sanctum');
+    Route::post('/protected', fn () => null)->middleware('web');
+});
+Route::group(['middleware' => 'auth:sanctum'], function () {
+    Route::post('/attribute', fn () => null);
+});
+Route::middleware('auth:sanctum')->group($routes);
+Route::middleware('auth:sanctum')->withoutMiddleware('auth:sanctum')->group($otherRoutes);
+Route::post('/other', fn () => null)->middleware('auth:api');
+Route::post('/substring', fn () => null)->middleware('auth:sanctum-other');
+Route::post('/other-middleware', fn () => null)->middleware('other:sanctum');
+Route::post('/unknown', fn () => null)->middleware($dynamic);
+Route::post('/extra-colon', fn () => null)->middleware('auth:sanctum:other');
+PHP);
+
+    expect($findings['routes.php'])->toBe([
+        ['line' => 3, 'identity' => "post('/direct')", 'probability' => 55, 'usesSanctum' => true],
+        ['line' => 4, 'identity' => "post('/multiple')", 'probability' => 55, 'usesSanctum' => true],
+        ['line' => 6, 'identity' => "post('/inherited')", 'probability' => 55, 'usesSanctum' => true],
+        ['line' => 7, 'identity' => "post('/excluded')", 'probability' => 85],
+        ['line' => 11, 'identity' => "post('/attribute')", 'probability' => 55, 'usesSanctum' => true],
+        ['line' => 13, 'identity' => 'dynamic route group', 'probability' => 35, 'usesSanctum' => true],
+        ['line' => 14, 'identity' => 'dynamic route group', 'probability' => 35],
+        ['line' => 15, 'identity' => "post('/other')", 'probability' => 55],
+        ['line' => 16, 'identity' => "post('/substring')", 'probability' => 55],
+        ['line' => 17, 'identity' => "post('/other-middleware')", 'probability' => 55],
+        ['line' => 18, 'identity' => "post('/unknown')", 'probability' => 35],
+        ['line' => 19, 'identity' => "post('/extra-colon')", 'probability' => 55],
+    ]);
+});
+
 it('uses the URI argument when it identifies match routes', function (): void {
     $findings = csrfScan(<<<'PHP'
 use Illuminate\Support\Facades\Route;
