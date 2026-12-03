@@ -44,9 +44,9 @@ covers(
 
 it('loads the Laravel authentication rule with each package configuration', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/laravel.php');
-    $messages = array_values($result['files'])[0]['messages'];
+    $messages = withoutCwe352Reports(array_values($result['files'])[0]['messages']);
 
-    expect($result['totals']['file_errors'])->toBe(1)
+    expect($messages)->toHaveCount(1)
         ->and($messages[0]['identifier'])->toBe('phpstanCwe.cwe306')
         ->and($messages[0]['line'])->toBe(27)
         ->and($messages[0]['ignorable'])->toBeTrue()
@@ -61,9 +61,9 @@ it('loads the Laravel authentication rule with each package configuration', func
 it('reports controller group routes through both package configurations', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/controller-groups.php');
     $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-306/controller-groups.php';
-    $messages = $result['files'][$file]['messages'];
+    $messages = withoutCwe352Reports($result['files'][$file]['messages']);
 
-    expect($result['totals']['file_errors'])->toBe(5)
+    expect($messages)->toHaveCount(5)
         ->and(array_column($messages, 'line'))->toBe([23, 26, 31, 35, 36])
         ->and(array_column($messages, 'identifier'))->toBe(array_fill(0, 5, 'phpstanCwe.cwe306'))
         ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, 5, true))
@@ -76,10 +76,9 @@ it('reports controller group routes through both package configurations', functi
 
 it('loads critical operation patterns with each package configuration', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/controller.php');
-    $messages = array_values($result['files'])[0]['messages'];
+    $messages = withoutCwe352Reports(array_values($result['files'])[0]['messages']);
 
-    expect($result['totals']['file_errors'])->toBe(1)
-        ->and($messages)->toHaveCount(1)
+    expect($messages)->toHaveCount(1)
         ->and($messages[0]['identifier'])->toBe('phpstanCwe.cwe306')
         ->and($messages[0]['message'])->toContain('critical operation App\Http\Controllers\UserController::delete')
         ->and($messages[0]['line'])->toBe(37);
@@ -91,9 +90,9 @@ it('loads critical operation patterns with each package configuration', function
 it('matches recursive model patterns and exclusions through both configurations', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/globs.php');
     $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-306/globs.php';
-    $messages = $result['files'][$file]['messages'];
+    $messages = withoutCwe352Reports($result['files'][$file]['messages']);
 
-    expect($result['totals']['file_errors'])->toBe(2)
+    expect($messages)->toHaveCount(2)
         ->and(array_column($messages, 'line'))->toBe([48, 51])
         ->and(array_column($messages, 'identifier'))->toBe(['phpstanCwe.cwe306', 'phpstanCwe.cwe306'])
         ->and(array_column($messages, 'ignorable'))->toBe([true, true])
@@ -110,7 +109,7 @@ it('matches recursive model patterns and exclusions through both configurations'
 it('resolves real builder and factory chains with optional Larastan', function (string $config, bool $larastan): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/chained.php');
     $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-306/chained.php';
-    $messages = $result['files'][$file]['messages'];
+    $messages = withoutCwe352Reports($result['files'][$file]['messages']);
     $operations = [
         'Illuminate\Database\Eloquent\Builder::delete',
         'Illuminate\Database\Query\Builder::delete',
@@ -122,7 +121,7 @@ it('resolves real builder and factory chains with optional Larastan', function (
         array_unshift($operations, 'Illuminate\Database\Eloquent\Builder::delete');
     }
 
-    expect($result['totals']['file_errors'])->toBe(count($operations))
+    expect($messages)->toHaveCount(count($operations))
         ->and(array_column($messages, 'line'))->toBe($larastan ? [49, 52, 55, 58, 67, 79] : [52, 55, 58, 67, 79])
         ->and(array_column($messages, 'identifier'))->toBe(array_fill(0, count($operations), 'phpstanCwe.cwe306'))
         ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($operations), true))
@@ -145,10 +144,9 @@ it('does not use a model pattern as a builder operation alias', function (): voi
 
 it('reports the default empty CWE-306 configuration through PHPStan', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/laravel.php');
-    $messages = array_merge(...array_column(array_values($result['files']), 'messages'));
+    $messages = withoutCwe352Reports(array_merge(...array_column(array_values($result['files']), 'messages')));
 
-    expect($result['totals']['file_errors'])->toBe(1)
-        ->and($messages)->toHaveCount(1)
+    expect($messages)->toHaveCount(1)
         ->and($messages[0]['identifier'])->toBe('phpstanCwe.cwe306Configuration')
         ->and($messages[0]['message'])->toBe('CWE-306 is enabled, but no critical operations are configured. Set phpstanCwe.cwe306CriticalOperations to the functions or methods that require authentication.');
 })->with(['config/cwe306-laravel.neon', 'extension.neon']);
@@ -157,10 +155,10 @@ it('reports a critical DELETE controller action without authentication middlewar
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/controller.php');
     $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-306/controller.php';
 
+    $messages = withoutCwe352Reports($result['files'][$file]['messages']);
     expect(array_keys($result['files']))->toBe([$file])
-        ->and($result['totals']['file_errors'])->toBe(1)
-        ->and($result['files'][$file]['messages'])->toHaveCount(1)
-        ->and($result['files'][$file]['messages'][0])->toMatchArray([
+        ->and($messages)->toHaveCount(1)
+        ->and($messages[0])->toMatchArray([
             'message' => 'CWE-306: A Laravel route reaches critical operation App\Http\Controllers\UserController::delete without a supported authentication control. Severity: high. Probability: 100%. https://cwe.mitre.org/data/definitions/306.html',
             'line' => 37,
             'ignorable' => true,
@@ -183,8 +181,8 @@ it('reports invalid package annotations and keeps the Laravel authentication fin
 
 it('detects local object calls through both package configurations', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-306/local-objects.php');
-    $messages = array_values($result['files'])[0]['messages'];
-    expect($result['totals']['file_errors'])->toBe(3)
+    $messages = withoutCwe352Reports(array_values($result['files'])[0]['messages']);
+    expect($messages)->toHaveCount(3)
         ->and(array_column($messages, 'identifier'))->toBe(array_fill(0, 3, 'phpstanCwe.cwe306'))
         ->and(array_column($messages, 'line'))->toBe([33, 43, 48])
         ->and(array_column($messages, 'ignorable'))->toBe([true, true, true])

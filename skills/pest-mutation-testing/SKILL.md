@@ -35,7 +35,7 @@ rule-specific collectors, scanners, and helpers in the mutation target.
 For example, target the CWE-306 directory:
 
 ```sh
-composer test:mutation:check -- --no-tia --parallel --path=src/Rules/Cwe306
+composer test:mutation:check -- --no-tia --parallel --mutate-diff --path=src/Rules/Cwe306
 ```
 
 Limit the mutation targets, not the available tests. Do not use a test filter
@@ -47,7 +47,7 @@ Examples include changes to shared input detection, shared assignment flow,
 report generation, or common configuration. In those cases, omit `--path`:
 
 ```sh
-composer test:mutation:check -- --no-tia --parallel
+composer test:mutation:check -- --no-tia --parallel --mutate-diff
 ```
 
 Agents must use `--no-tia` for Pest runs. These mutation scope requirements do

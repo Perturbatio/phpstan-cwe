@@ -12,6 +12,8 @@ parameters:
         cwe306MiddlewareAliases: []
         # Null means unknown. Set the effective global middleware list to confirm it.
         cwe306GlobalMiddleware: null
+        # Map Laravel CSRF middleware aliases to their full class names.
+        cwe352MiddlewareAliases: []
         # Scan these directories and their child directories for Blade templates
         # Relative paths start at the current working directory
         # The default directory is skipped if absent. An absent custom path is an error
@@ -21,7 +23,7 @@ parameters:
 
 # Define the accepted parameter names and types for PHPStan configuration checks
 parametersSchema:
-    phpstanCwe: structure([minProbability: int(), bladeDirectories: listOf(string()), cwe306CriticalOperations: listOf(string()), cwe306MiddlewareAliases: arrayOf(string(), string()), cwe306GlobalMiddleware: schema(listOf(string()), nullable())])
+    phpstanCwe: structure([minProbability: int(), bladeDirectories: listOf(string()), cwe306CriticalOperations: listOf(string()), cwe306MiddlewareAliases: arrayOf(string(), string()), cwe306GlobalMiddleware: schema(listOf(string()), nullable()), cwe352MiddlewareAliases: arrayOf(string(), string())])
 
 services:
     phpstanCwe.ignoreParser:

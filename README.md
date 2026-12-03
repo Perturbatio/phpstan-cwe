@@ -101,6 +101,11 @@ Use `config/cwe98.neon` to check dynamic PHP include and require filenames.
 See the [CWE-98 rule document](src/Rules/Cwe98/Cwe98Rule.md) for ratings and
 limitations.
 
+Use `config/cwe352-laravel.neon` to check Laravel routes for missing CSRF
+middleware. The rule reports uncertain cases at a lower probability score.
+See the [CWE-352 Laravel rule document](src/Rules/Cwe352/Cwe352LaravelRule.md)
+for supported route forms and limitations.
+
 If your project does not use Laravel, select the rules you need instead of
 including the full extension.
 
@@ -169,5 +174,6 @@ Current rules implemented:
 | CWE-95  | PHP evaluation of user input                   |
 | CWE-98  | Dynamic include/require filename               |
 | CWE-306 | Missing authentication for critical operations |
+| CWE-352 | Cross-site request forgery in Laravel routes    |
 
 Development of this package was made possible thanks to [LiberEat](https://libereat.com/)

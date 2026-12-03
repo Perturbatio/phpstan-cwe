@@ -225,7 +225,7 @@ it('loads the single-rule configuration and full extension', function (string $c
 it('reports Laravel include filenames with their source and probability', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-98/laravel.php', true);
     $fixture = realpath(__DIR__ . '/../fixtures/CWE-98/laravel.php');
-    $messages = $result['files'][$fixture]['messages'];
+    $messages = withoutCwe352Reports($result['files'][$fixture]['messages']);
     $expectedReports = cwe98ExpectedReports([
         [85, 41],
         [85, 49],
@@ -236,7 +236,7 @@ it('reports Laravel include filenames with their source and probability', functi
     ]);
 
     expect(array_keys($result['files']))->toBe([$fixture])
-        ->and($result['totals']['file_errors'])->toBe(count($expectedReports))
+        ->and($messages)->toHaveCount(count($expectedReports))
         ->and(array_column($messages, 'identifier'))->toBe(array_fill(0, count($expectedReports), 'phpstanCwe.cwe98'))
         ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($expectedReports), true))
         ->and(array_map(
@@ -276,7 +276,7 @@ it('tracks Laravel path helpers, list changes, and route parameters', function (
 
 it('resolves shadowed path helpers in both configurations', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-98/laravel-paths.php');
-    $messages = array_values($result['files'])[0]['messages'];
+    $messages = withoutCwe352Reports(array_values($result['files'])[0]['messages']);
 
     expect(array_column($messages, 'identifier'))->toBe(array_fill(0, 17, 'phpstanCwe.cwe98'))
         ->and(array_map(

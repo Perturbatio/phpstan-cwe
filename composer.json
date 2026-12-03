@@ -29,7 +29,8 @@
         "pestphp/pest": "5.*",
         "laravel/pint": "^1.32",
         "spatie/invade": "^2.2",
-        "cweagans/composer-patches": "^2.0"
+        "cweagans/composer-patches": "^2.0",
+        "evankford/pest-plugin-mutate-lines": "^0.1.1"
     },
     "config": {
         "allow-plugins": {

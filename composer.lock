@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "18b4a0297f3424b9f33a54415292bb41",
+    "content-hash": "36199124ece9deb4c1cddc0a98ce293b",
     "packages": [
         {
             "name": "phpstan/phpstan",
@@ -840,6 +840,70 @@
                 }
             ],
             "time": "2025-03-06T22:45:56+00:00"
+        },
+        {
+            "name": "evankford/pest-plugin-mutate-lines",
+            "version": "v0.1.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/evankford/pest-plugin-mutate-lines.git",
+                "reference": "73f5de5c74e3745b5f04334b1413c61c665c6f71"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/evankford/pest-plugin-mutate-lines/zipball/73f5de5c74e3745b5f04334b1413c61c665c6f71",
+                "reference": "73f5de5c74e3745b5f04334b1413c61c665c6f71",
+                "shasum": ""
+            },
+            "require": {
+                "pestphp/pest": "^5.0.0",
+                "pestphp/pest-plugin": "^5.0.0",
+                "pestphp/pest-plugin-mutate": "^5.0.0",
+                "php": "^8.4",
+                "symfony/process": "^7.0|^8.0"
+            },
+            "require-dev": {
+                "mockery/mockery": "^1.6.10",
+                "pestphp/pest-dev-tools": "^5.0.0"
+            },
+            "type": "library",
+            "extra": {
+                "pest": {
+                    "plugins": [
+                        "Evankford\\PestPluginMutateLines\\MutateLinesPlugin"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Evankford\\PestPluginMutateLines\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Evan Ford"
+                }
+            ],
+            "description": "Scope Pest mutation testing to changed lines (--mutate-diff) or explicit line ranges (--mutate-lines).",
+            "keywords": [
+                "mutation",
+                "mutation-testing",
+                "pest",
+                "php",
+                "plugin",
+                "test",
+                "testing",
+                "unit"
+            ],
+            "support": {
+                "issues": "https://github.com/evankford/pest-plugin-mutate-lines/issues",
+                "source": "https://github.com/evankford/pest-plugin-mutate-lines/tree/v0.1.1"
+            },
+            "time": "2026-10-15T15:22:14+00:00"
         },
         {
             "name": "fidry/cpu-core-counter",

@@ -10,3 +10,4 @@ includes:
     - config/rules/cwe78-laravel.neon
     - config/rules/cwe22-laravel.neon
     - config/rules/cwe306-laravel.neon
+    - config/rules/cwe352-laravel.neon
