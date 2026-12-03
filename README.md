@@ -1,6 +1,7 @@
 # PHPStan CWE rules
 
 [![PHP Composer](https://github.com/Perturbatio/phpstan-cwe/actions/workflows/php.yml/badge.svg)](https://github.com/Perturbatio/phpstan-cwe/actions/workflows/php.yml)
+![Packagist Version](https://img.shields.io/packagist/v/Perturbatio/phpstan-cwe)
 
 PHPStan CWE is a PHPStan extension. It reports possible security weaknesses
 in PHP code and shows a severity, a probability score, a CWE reference, and a
