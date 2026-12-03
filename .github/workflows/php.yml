@@ -16,6 +16,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up PHP
       uses: shivammathur/setup-php@v2
@@ -45,8 +47,13 @@ jobs:
     - name: Run tests and check coverage
       run: composer test:coverage:check -- --no-tia --parallel
 
-    - name: Check mutation score
-      run: composer test:mutation:check -- --no-tia --mutate-diff=origin/main --parallel
+    - name: Check mutation score for changed code
+      if: github.event_name == 'pull_request'
+      run: composer test:mutation:check -- --no-tia --mutate-diff=origin/main --ignore-min-score-on-zero-mutations --parallel
+
+    - name: Check full mutation score
+      if: github.event_name == 'push'
+      run: composer test:mutation:check -- --no-tia --parallel
 #    - name: Check mutation score - logging memory usage
 #      shell: bash
 #      run: |
