@@ -64,6 +64,23 @@ Set `phpstanCwe.minProbability` to filter reports. Its default is `0`.
 Set a higher value only if you accept that lower-probability reports will
 not appear.
 
+### Suppress reports for a route file
+
+**If you have checked** the CSRF protection for all routes in a file, you can
+configure PHPStan to suppress CWE-352 reports for that file:
+
+```neon
+parameters:
+    ignoreErrors:
+        -
+            identifier: phpstanCwe.cwe352
+            path: routes/api.php
+```
+
+> [!WARNING]
+> This would suppress all CWE-352 reports in the file, **including reports for routes without Sanctum** and routes that
+> you add later. It does not check the middleware configuration. Review the file and its CSRF protection when they change.
+
 ## Known limitations
 
 - The rule treats `web` as the standard Laravel web middleware group. It
