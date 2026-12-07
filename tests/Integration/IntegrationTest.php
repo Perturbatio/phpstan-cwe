@@ -257,6 +257,102 @@ it('loads Laravel request input from the CWE-95 Laravel configuration', function
     ->and(array_column($messages, 'message')[1])->toContain('Probability: 90%.');
 });
 
+it('loads the CWE-470 class selection rule from each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/class-instantiation.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/class-instantiation.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [7, 10, 21, 23]],
+    ['config/cwe470-laravel.neon', [7, 10, 16, 18, 21, 23, 27]],
+    ['tests/fixtures/shared/extension.neon', [7, 10, 16, 18, 21, 23, 27]],
+]);
+
+it('recognises fixed CWE-470 maps in each configuration', function (string $config): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/fixed-maps.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/fixed-maps.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe([16, 20, 24, 30]);
+})->with(['config/cwe470.neon', 'config/cwe470-laravel.neon', 'tests/fixtures/shared/extension.neon']);
+
+it('tracks CWE-470 cross-scope input in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/cross-scope.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/cross-scope.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true));
+})->with([
+    ['config/cwe470.neon', [8, 13, 21, 25]],
+    ['config/cwe470-laravel.neon', [8, 13, 18, 21, 25]],
+    ['tests/fixtures/shared/extension.neon', [8, 13, 18, 21, 25]],
+]);
+
+it('tracks CWE-470 unpacked arguments in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/unpacking.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/unpacking.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true));
+})->with([
+    ['config/cwe470.neon', [9]],
+    ['config/cwe470-laravel.neon', [9, 13]],
+    ['tests/fixtures/shared/extension.neon', [9, 13]],
+]);
+
+it('tracks CWE-470 named function calls in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/named-functions.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/named-functions.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true));
+})->with([
+    ['config/cwe470.neon', [18, 39, 56, 74, 83, 118]],
+    ['config/cwe470-laravel.neon', [18, 29, 39, 56, 74, 83, 118]],
+    ['tests/fixtures/shared/extension.neon', [18, 29, 39, 56, 74, 83, 118]],
+]);
+
+it('tracks CWE-470 method and closure calls in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/callable-flow.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/callable-flow.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true));
+})->with([
+    ['config/cwe470.neon', [11, 16, 42]],
+    ['config/cwe470-laravel.neon', [11, 16, 27, 42, 54]],
+    ['tests/fixtures/shared/extension.neon', [11, 16, 27, 42, 54]],
+]);
+
 it('reports a stale CWE-95 fingerprint annotation', function (): void {
     $result = analyseWithConfig('config/cwe95.neon', 'tests/fixtures/CWE-95/stale-ignore.php', true);
     $messages = array_values($result['files'])[0]['messages'];

@@ -13,8 +13,8 @@ final class ClosureScopeIsolation
      * Return each event with its scope name. This does not follow captured
      * values into a closure. A sink can use a separate position for its scope.
      *
-     * @template TAssignment of array{kind: 'assignment', scope: string, offset: int, startOffset: int, ...}
      * @template TSink of array{kind: 'sink', scope: string, offset: int, ...}
+     * @template TAssignment of array{kind: 'assignment', scope: string, offset: int, startOffset: int, ...} = array{kind: 'assignment', scope: string, offset: int, startOffset: int, ...}
      * @param list<TAssignment|TSink|array{kind: 'scope', scope: string, offset: int, endOffset: int, ...}|null> $events
      * @param (callable(TSink): int)|null $sinkScopeOffset
      * @return list<array{TAssignment|TSink, string}>

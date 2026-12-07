@@ -11,3 +11,4 @@ includes:
     - config/rules/cwe22-laravel.neon
     - config/rules/cwe306-laravel.neon
     - config/rules/cwe352-laravel.neon
+    - config/rules/cwe470-laravel.neon
