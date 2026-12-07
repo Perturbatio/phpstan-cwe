@@ -3,10 +3,11 @@
 declare(strict_types=1);
 
 use Perturbatio\PhpstanCwe\Rules\Cwe470\FixedClassMap;
+use Perturbatio\PhpstanCwe\FixedMapVerifier;
 use PhpParser\Node;
 use PhpParser\ParserFactory;
 
-covers(FixedClassMap::class);
+covers(FixedClassMap::class, FixedMapVerifier::class);
 
 it('accepts only literal maps of fixed class names', function (string $expression, bool $expected): void {
     $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $expression . ';');

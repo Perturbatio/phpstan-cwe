@@ -53,6 +53,10 @@ final class Cwe470FunctionFlow
         $callScopes = ClosureScopeIsolation::isolate([...$scopeEvents, ...$probes]);
         foreach ($calls as $index => $call) {
             $call['scope'] = $callScopes[$index][1];
+            if (isset($call['targetSink'])) {
+                $call['targetSink']['scope'] = $call['scope'];
+                $scheduled[] = $call['targetSink'];
+            }
             $scheduled[] = $call;
         }
         $closures = [];

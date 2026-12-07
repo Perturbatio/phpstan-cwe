@@ -62,7 +62,7 @@ change it.
 | CWE-95 | Function or method name, closure position, `eval()` expression, input sources, and method calls that assign unknown values that reach `eval()` |
 | CWE-98 | Include expression, scope, request sources, and probability score |
 | CWE-306 | Route method and arguments (not the handler), handler, and critical operation |
-| CWE-470 | Function or method name, closure position, class target, and tracked input assignments |
+| CWE-470 | Function or method name, closure position, target, and tracked input assignments. Function, reflection, class lookup, and dynamic method targets also include the pattern. Dynamic method targets include the call without its arguments |
 
 ## Limitations
 

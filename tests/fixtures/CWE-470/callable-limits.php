@@ -19,7 +19,7 @@ final class OtherFactory
 {
     public function create(string $class): void
     {
-        new $class(); // No report: This method gets a fixed value.
+        new $class(); // Report: A resolved dynamic call passes input.
     }
 }
 

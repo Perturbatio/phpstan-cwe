@@ -287,6 +287,110 @@ it('recognises fixed CWE-470 maps in each configuration', function (string $conf
         ->and(array_column($messages, 'line'))->toBe([16, 20, 24, 30]);
 })->with(['config/cwe470.neon', 'config/cwe470-laravel.neon', 'tests/fixtures/shared/extension.neon']);
 
+it('reports CWE-470 variable function targets in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/function-targets.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/function-targets.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('function to call', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [9, 16, 19, 27, 39, 47]],
+    ['config/cwe470-laravel.neon', [9, 16, 19, 21, 27, 38, 39, 47]],
+    ['tests/fixtures/shared/extension.neon', [9, 16, 19, 21, 27, 38, 39, 47]],
+]);
+
+it('reports CWE-470 dynamic method targets in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/method-targets.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/method-targets.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('object method', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [11, 12, 13, 20, 21, 21, 22, 32, 40, 54, 60, 61, 67, 67, 73, 76, 78]],
+    ['config/cwe470-laravel.neon', [11, 12, 13, 18, 20, 21, 21, 22, 32, 40, 54, 57, 58, 60, 61, 67, 67, 73, 76, 78]],
+    ['tests/fixtures/shared/extension.neon', [11, 12, 13, 18, 20, 21, 21, 22, 32, 40, 54, 57, 58, 60, 61, 67, 67, 73, 76, 78]],
+]);
+
+it('recognises CWE-470 method maps and follows resolved calls in each configuration', function (string $config): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/method-maps-and-flow.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/method-maps-and-flow.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe([11, 16, 21, 41, 43, 46, 50, 51, 61, 63, 79, 83])
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, 12, true))
+        ->and($messages[0]['message'])->toContain('Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with(['config/cwe470.neon', 'config/cwe470-laravel.neon', 'tests/fixtures/shared/extension.neon']);
+
+it('reports CWE-470 reflection targets in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/reflection.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/reflection.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('for reflection', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [12, 14, 15, 16, 19, 19, 22, 23, 27, 28, 30, 42, 50, 61, 62, 89, 89, 90, 91, 92, 92, 93, 93, 93, 94, 95]],
+    ['config/cwe470-laravel.neon', [12, 14, 15, 16, 19, 19, 22, 23, 27, 28, 30, 34, 35, 42, 50, 61, 62, 89, 89, 90, 91, 92, 92, 93, 93, 93, 94, 95]],
+    ['tests/fixtures/shared/extension.neon', [12, 14, 15, 16, 19, 19, 22, 23, 27, 28, 30, 34, 35, 42, 50, 61, 62, 89, 89, 90, 91, 92, 92, 93, 93, 93, 94, 95]],
+]);
+
+it('reports possible CWE-470 autoloading in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/class-lookup.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/class-lookup.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('may trigger autoloading', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [12, 13, 17, 18, 20, 22, 23, 25, 39]],
+    ['config/cwe470-laravel.neon', [12, 13, 17, 18, 20, 22, 23, 25, 27, 39]],
+    ['tests/fixtures/shared/extension.neon', [12, 13, 17, 18, 20, 22, 23, 25, 27, 39]],
+]);
+
+it('reports reflection property and parameter class lookups in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/reflection-lookup.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/reflection-lookup.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('for reflection', 'may trigger autoloading', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [12, 13, 14, 15, 31, 38]],
+    ['config/cwe470-laravel.neon', [12, 13, 14, 15, 16, 17, 31, 38]],
+    ['tests/fixtures/shared/extension.neon', [12, 13, 14, 15, 16, 17, 31, 38]],
+]);
+
 it('tracks CWE-470 cross-scope input in each configuration', function (string $config, array $lines): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/cross-scope.php', true);
     $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/cross-scope.php';

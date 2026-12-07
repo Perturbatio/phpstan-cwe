@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Perturbatio\PhpstanCwe\Rules\Cwe470;
 
+use Perturbatio\PhpstanCwe\CallArguments;
 use Perturbatio\PhpstanCwe\Ignore\ExpressionText;
 use Perturbatio\PhpstanCwe\RequestInput;
 use PhpParser\Node;
@@ -14,16 +15,18 @@ use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\ObjectType;
 
 /**
- * @phpstan-type Cwe470Assignment array{kind: 'assignment', scope: string, offset: int, startOffset: int, variable: string, expression: string, request: bool, variables: list<string>, sourceScope?: string, callableOffset?: int, callableVariable?: string, fixedMapOffset?: int}
- * @phpstan-type Cwe470Sink array{kind: 'sink', scope: string, offset: int, startOffset: int, line: int, expression: string, request: bool, variables: list<string>, reportOffset?: int, reportScope?: string, fixedMapOffset?: int}
+ * @phpstan-type Cwe470Assignment array{kind: 'assignment', scope: string, offset: int, startOffset: int, variable: string, expression: string, request: bool, variables: list<string>, sourceScope?: string, callableOffset?: int, callableVariable?: string, fixedMapOffset?: int, fixedMapPrevious?: string, methodMapOffset?: int, methodMapSafe?: bool, methodMapPrevious?: string}
+ * @phpstan-type Cwe470Sink array{kind: 'sink', scope: string, offset: int, startOffset: int, line: int, expression: string, request: bool, variables: list<string>, reportOffset?: int, reportScope?: string, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool, targetIdentity?: string, pattern?: 'function'|'reflection-class'|'reflection-function'|'reflection-method'|'reflection-lookup'|'autoload'|'object-method'|'static-method'|'static-class'}
+ * @phpstan-type Cwe470SinkGroup array{kind: 'sinks', sinks: list<Cwe470Sink>, calls?: list<Cwe470NamedCall>}
  * @phpstan-type Cwe470Scope array{kind: 'scope', scope: string, offset: int, endOffset: int, captures: list<string>, references?: list<string>, parameters?: list<array{name: string, supported: bool}>}
- * @phpstan-type Cwe470Call array{kind: 'call', scope: string, offset: int, arguments: list<array{variable: string, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int}>}
+ * @phpstan-type Cwe470Call array{kind: 'call', scope: string, offset: int, arguments: list<array{variable: string, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool}>}
  * @phpstan-type Cwe470Function array{kind: 'function', scope: string, offset: int, parameters: list<array{name: string, supported: bool}>, fixedDispatch?: bool}
- * @phpstan-type Cwe470NamedCall array{kind: 'namedCall', scope: string, offset: int, target: string, fallback: string|null, arguments: list<array{name: string|null, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int}>|null, requireFixed?: bool}
- * @phpstan-type Cwe470VariableCall array{kind: 'variableCall', scope: string, offset: int, variable: string, arguments: list<array{name: string|null, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int}>|null}
+ * @phpstan-type Cwe470NamedCall array{kind: 'namedCall', scope: string, offset: int, target: string, fallback: string|null, arguments: list<array{name: string|null, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool}>|null, requireFixed?: bool, targetSink?: Cwe470Sink}
+ * @phpstan-type Cwe470VariableCall array{kind: 'variableCall', scope: string, offset: int, variable: string, arguments: list<array{name: string|null, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool}>|null, targetSink?: Cwe470Sink}
  * @phpstan-type Cwe470FlowEvent Cwe470Assignment|Cwe470Sink
  * @phpstan-type Cwe470Event Cwe470FlowEvent|Cwe470Scope|Cwe470Call|Cwe470Function|Cwe470NamedCall|Cwe470VariableCall
- * @implements Collector<Node, Cwe470Event|null>
+ * @phpstan-type Cwe470CollectedEvent Cwe470Event|Cwe470SinkGroup
+ * @implements Collector<Node, Cwe470CollectedEvent|null>
  */
 final class Cwe470Collector implements Collector
 {
@@ -39,7 +42,7 @@ final class Cwe470Collector implements Collector
         return Node::class;
     }
 
-    /** @return Cwe470Event|null */
+    /** @return Cwe470CollectedEvent|null */
     public function processNode(Node $node, Scope $scope): ?array
     {
         $scopeName = $scope->getClassReflection()?->getName() . '::' . ($scope->getFunctionName() ?? 'file');
@@ -73,6 +76,7 @@ final class Cwe470Collector implements Collector
             $resolved = $this->reflectionProvider->resolveFunctionName($node->name, $scope);
             $namespacedName = $node->name->getAttribute('namespacedName');
             $target = $namespacedName instanceof Node\Name ? $namespacedName->toString() : ($resolved ?? $node->name->toString());
+            $lookup = ClassLookupPattern::identify($node, $scope, $this->reflectionProvider);
             return [
                 'kind' => 'namedCall',
                 'scope' => $scopeName,
@@ -80,11 +84,38 @@ final class Cwe470Collector implements Collector
                 'target' => '::' . $target,
                 'fallback' => $resolved === null ? null : '::' . $resolved,
                 'arguments' => $this->namedArguments($node, $scope),
+                ...($lookup === null ? [] : ['targetSink' => $this->lookupSink($node, $lookup, $scopeName, $scope)]),
             ];
+        }
+        $methodCall = DynamicMethodCallPattern::identify($node);
+        if ($methodCall !== null) {
+            $sinks = [];
+            foreach ($methodCall['targets'] as $pattern => $target) {
+                $sinks[] = [
+                    'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                    'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
+                    'expression' => ExpressionText::of($target),
+                    ...$this->expressionFacts($target, $scope, $pattern === 'static-class'),
+                    'pattern' => $pattern, 'targetIdentity' => DynamicMethodCallPattern::identity($methodCall['call']),
+                ];
+            }
+
+            $calls = [];
+            foreach (DynamicMethodTargets::resolve($methodCall['call'], $scope) as $target) {
+                $calls[] = [
+                    'kind' => 'namedCall', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                    'target' => $target['target'], 'fallback' => null,
+                    'arguments' => $this->namedArguments($methodCall['call'], $scope),
+                    'requireFixed' => $target['requireFixed'],
+                ];
+            }
+
+            return ['kind' => 'sinks', 'sinks' => $sinks, ...($calls === [] ? [] : ['calls' => $calls])];
         }
         if (($node instanceof Expr\MethodCall || $node instanceof Expr\StaticCall)
             && $node->name instanceof Node\Identifier && !$node->isFirstClassCallable()
         ) {
+            $targetSink = [];
             if ($node instanceof Expr\StaticCall) {
                 if (!$node->class instanceof Node\Name || strtolower($node->class->toString()) === 'static') {
                     return null;
@@ -92,6 +123,15 @@ final class Cwe470Collector implements Collector
                 $type = new ObjectType($scope->resolveName($node->class));
             } else {
                 $type = $scope->getType($node->var);
+                $reflectionPattern = ReflectionInvocationPattern::identify($node, $scope);
+                if ($reflectionPattern !== null) {
+                    $targetSink = ['targetSink' => [
+                        'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                        'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
+                        'expression' => ExpressionText::of($node->var), ...$this->expressionFacts($node->var, $scope),
+                        'pattern' => $reflectionPattern,
+                    ]];
+                }
             }
             $classes = $type->getObjectClassNames();
             if (count($classes) !== 1) {
@@ -107,6 +147,7 @@ final class Cwe470Collector implements Collector
                 'fallback' => null,
                 'arguments' => $this->namedArguments($node, $scope),
                 'requireFixed' => $node instanceof Expr\MethodCall || strtolower($node->class->toString()) === 'self',
+                ...$targetSink,
             ];
         }
         if ($node instanceof Expr\FuncCall && ($node->name instanceof Expr\Closure || $node->name instanceof Expr\ArrowFunction)
@@ -142,6 +183,12 @@ final class Cwe470Collector implements Collector
                 'offset' => $node->getStartTokenPos(),
                 'variable' => $node->name->name,
                 'arguments' => $this->namedArguments($node, $scope),
+                'targetSink' => [
+                    'kind' => 'sink', 'scope' => $scopeName,
+                    'offset' => $node->getStartTokenPos(), 'startOffset' => $node->getStartTokenPos(),
+                    'line' => $node->getStartLine(), 'expression' => ExpressionText::of($node->name),
+                    'request' => false, 'variables' => [$node->name->name], 'pattern' => 'function',
+                ],
             ];
         }
         if ($node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
@@ -200,6 +247,10 @@ final class Cwe470Collector implements Collector
                 'variable' => $node->var->name,
                 'expression' => ExpressionText::of($node),
                 ...$facts,
+                ...($node instanceof Expr\AssignOp\Concat && isset($facts['fixedMapOffset'])
+                    ? ['fixedMapPrevious' => $node->var->name] : []),
+                ...($node instanceof Expr\AssignOp\Concat && (isset($facts['methodMapOffset']) || isset($facts['methodMapSafe']))
+                    ? ['methodMapPrevious' => $node->var->name] : []),
                 ...($node instanceof Expr\Assign && ($node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction)
                     ? ['callableOffset' => $node->expr->getStartTokenPos()] : []),
                 ...($node instanceof Expr\Assign && $node->expr instanceof Expr\Variable && is_string($node->expr->name)
@@ -207,7 +258,12 @@ final class Cwe470Collector implements Collector
             ];
         }
 
-        $target = $this->classInstantiationPattern->target($node);
+        $lookup = ClassLookupPattern::identify($node, $scope, $this->reflectionProvider);
+        if ($lookup !== null) {
+            return $this->lookupSink($node, $lookup, $scopeName, $scope);
+        }
+        $functionTarget = VariableFunctionCallPattern::target($node);
+        $target = $functionTarget ?? $this->classInstantiationPattern->target($node);
         if ($target === null) {
             return null;
         }
@@ -220,6 +276,20 @@ final class Cwe470Collector implements Collector
             'line' => $node->getStartLine(),
             'expression' => ExpressionText::of($target),
             ...$this->expressionFacts($target, $scope),
+            ...($functionTarget !== null ? ['pattern' => 'function'] : []),
+        ];
+    }
+
+    /** @param array{target: Expr, pattern: 'reflection-lookup'|'autoload'} $lookup
+     * @return Cwe470Sink
+     */
+    private function lookupSink(Node $node, array $lookup, string $scopeName, Scope $scope): array
+    {
+        return [
+            'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+            'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
+            'expression' => ExpressionText::of($lookup['target']),
+            ...$this->expressionFacts($lookup['target'], $scope), 'pattern' => $lookup['pattern'],
         ];
     }
 
@@ -229,7 +299,7 @@ final class Cwe470Collector implements Collector
         $parameters = $closure->params;
         $result = [];
         $used = [];
-        $arguments = $this->expandArguments($call);
+        $arguments = CallArguments::expandLiteralUnpacking($call->getArgs());
         if ($arguments === null) {
             return [];
         }
@@ -265,55 +335,10 @@ final class Cwe470Collector implements Collector
         return $result;
     }
 
-    /** @return list<Node\Arg>|null */
-    private function expandArguments(Expr\FuncCall|Expr\MethodCall|Expr\StaticCall $call): ?array
-    {
-        $arguments = [];
-        foreach ($call->getArgs() as $argument) {
-            if (!$argument->unpack) {
-                $arguments[] = $argument;
-                continue;
-            }
-            if (!$argument->value instanceof Expr\Array_) {
-                return null;
-            }
-            $keys = [];
-            $nextIndex = 0;
-            foreach ($argument->value->items as $item) {
-                if ($item->unpack || $item->byRef) {
-                    return null;
-                }
-                if ($item->key === null) {
-                    if ($nextIndex === PHP_INT_MAX) {
-                        return null;
-                    }
-                    $key = $nextIndex++;
-                } elseif ($item->key instanceof Node\Scalar\Int_) {
-                    $key = $item->key->value;
-                    if ($key < 0 || $key === PHP_INT_MAX) {
-                        return null;
-                    }
-                    $nextIndex = max($nextIndex, $key + 1);
-                } elseif ($item->key instanceof Node\Scalar\String_) {
-                    $key = $item->key->value;
-                } else {
-                    return null;
-                }
-                if (in_array($key, $keys, true)) {
-                    return null;
-                }
-                $keys[] = $key;
-                $arguments[] = new Node\Arg($item->value, name: is_string($key) ? new Node\Identifier($key) : null);
-            }
-        }
-
-        return $arguments;
-    }
-
     /** @return list<array{name: string|null, expression: string, request: bool, variables: list<string>}>|null */
-    private function namedArguments(Expr\FuncCall|Expr\MethodCall|Expr\StaticCall $call, Scope $scope): ?array
+    private function namedArguments(Expr\FuncCall|Expr\MethodCall|Expr\NullsafeMethodCall|Expr\StaticCall $call, Scope $scope): ?array
     {
-        $expanded = $this->expandArguments($call);
+        $expanded = CallArguments::expandLiteralUnpacking($call->getArgs());
         if ($expanded === null) {
             return null;
         }
@@ -351,14 +376,30 @@ final class Cwe470Collector implements Collector
         return $variables;
     }
 
-    /** @return array{request: bool, variables: list<string>, fixedMapOffset?: int} */
-    private function expressionFacts(Expr $expression, Scope $scope): array
+    /** @return array{request: bool, variables: list<string>, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool} */
+    private function expressionFacts(Expr $expression, Scope $scope, bool $allowFixedClassMap = true): array
     {
-        $lookup = FixedClassMap::lookup($expression);
+        $reflectionTargets = ReflectionInvocationPattern::constructorTargets($expression, $scope);
+        if ($reflectionTargets !== null) {
+            if ($reflectionTargets['class'] === 'reflectionclass' && count($reflectionTargets['targets']) === 1) {
+                return $this->expressionFacts($reflectionTargets['targets'][0], $scope);
+            }
+            $request = false;
+            $variables = [];
+            foreach ($reflectionTargets['targets'] as $target) {
+                $facts = $this->expressionFacts($target, $scope, false);
+                $request = $request || $facts['request'];
+                array_push($variables, ...$facts['variables']);
+            }
+
+            return ['request' => $request, 'variables' => array_values(array_unique($variables))];
+        }
+        $lookup = $allowFixedClassMap ? FixedClassMap::lookup($expression) : null;
         if ($lookup !== null && FixedClassMap::isFixedMap($lookup->var)) {
             return ['request' => false, 'variables' => []];
         }
         $variables = [];
+        $methodLookup = FixedMethodMap::lookup($expression);
         $request = RequestInput::inClassName(
             $expression,
             $scope,
@@ -374,6 +415,9 @@ final class Cwe470Collector implements Collector
         return [
             'request' => $request,
             'variables' => array_values(array_unique($variables)),
+            ...($methodLookup !== null && FixedMethodMap::isFixedMap($methodLookup->var) ? ['methodMapSafe' => true] : []),
+            ...($methodLookup !== null && $methodLookup->var instanceof Expr\Variable && is_string($methodLookup->var->name)
+                ? ['methodMapOffset' => $expression->getStartTokenPos()] : []),
             ...($lookup !== null && $lookup->var instanceof Expr\Variable && is_string($lookup->var->name)
                 ? ['fixedMapOffset' => $expression->getStartTokenPos()] : []),
         ];

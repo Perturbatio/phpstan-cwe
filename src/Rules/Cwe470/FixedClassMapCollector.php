@@ -19,6 +19,6 @@ final class FixedClassMapCollector implements Collector
 
     public function processNode(Node $node, Scope $scope): array
     {
-        return FixedClassMap::verifiedLookups($node->getNodes());
+        return [...FixedClassMap::verifiedLookups($node->getNodes()), ...FixedMethodMap::verifiedLookups($node->getNodes())];
     }
 }

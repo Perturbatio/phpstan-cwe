@@ -6,12 +6,18 @@ use Perturbatio\PhpstanCwe\Ignore\CweIgnoreCollector;
 use Perturbatio\PhpstanCwe\Ignore\CweFingerprint;
 use Perturbatio\PhpstanCwe\RequestInput;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\ClassInstantiationPattern;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\ClassLookupPattern;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470Collector;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470ClosureFlow;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470FunctionFlow;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470Rule;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\DynamicMethodCallPattern;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\DynamicMethodTargets;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\FixedClassMap;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\FixedClassMapCollector;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\FixedMethodMap;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\VariableFunctionCallPattern;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\ReflectionInvocationPattern;
 use PhpParser\Node;
 use PhpParser\ParserFactory;
 use PHPStan\Analyser\Scope;
@@ -20,8 +26,15 @@ use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Rules\Rule;
 use PHPStan\Testing\RuleTestCase;
+use PHPStan\Type\BenevolentUnionType;
+use PHPStan\Type\Constant\ConstantBooleanType;
+use PHPStan\Type\Constant\ConstantIntegerType;
+use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\MixedType;
+use PHPStan\Type\IntegerType;
 use PHPStan\Type\ObjectType;
+use PHPStan\Type\NullType;
+use PHPStan\Type\UnionType;
 
 class Cwe470RuleTestCase extends RuleTestCase
 {
@@ -51,7 +64,435 @@ class Cwe470RuleTestCase extends RuleTestCase
 
 uses(Cwe470RuleTestCase::class);
 
-covers(Cwe470Rule::class, Cwe470Collector::class, Cwe470ClosureFlow::class, Cwe470FunctionFlow::class, ClassInstantiationPattern::class, FixedClassMap::class, FixedClassMapCollector::class, RequestInput::class);
+covers(Cwe470Rule::class, Cwe470Collector::class, Cwe470ClosureFlow::class, Cwe470FunctionFlow::class, ClassInstantiationPattern::class, ClassLookupPattern::class, DynamicMethodCallPattern::class, DynamicMethodTargets::class, FixedClassMap::class, FixedClassMapCollector::class, FixedMethodMap::class, VariableFunctionCallPattern::class, ReflectionInvocationPattern::class, RequestInput::class, \Perturbatio\PhpstanCwe\CallArguments::class, \Perturbatio\PhpstanCwe\FixedMapVerifier::class);
+
+it('recognises fixed method maps and follows resolved method arguments', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/method-maps-and-flow.php'], $expected);
+})->with(function (): array {
+    $class = 'CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $method = 'CWE-470: Request input selects an object method to call. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $function = 'CWE-470: Request input selects a function to call. Select a function from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $expected = [[$class, 11], [$class, 16], [$class, 21], [$method, 41], [$method, 43], [$method, 46], [$function, 50], [$class, 51], [$method, 61], [$method, 63], [$method, 79], [$class, 83]];
+
+    return ['PHP' => [false, $expected], 'Laravel' => [true, $expected]];
+});
+
+it('checks literal method map entries and fallbacks', function (string $code, bool $isMap, bool $isLookup): void {
+    $expression = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+    expect(FixedMethodMap::isFixedMap($expression))->toBe($isMap)
+        ->and(FixedMethodMap::lookup($expression) !== null)->toBe($isLookup);
+})->with([
+    ['["one" => "run", 2 => "other"]', true, false],
+    ['[]', false, false],
+    ['["one" => $_GET["method"]]', false, false],
+    ['[$key => "run"]', false, false],
+    ['[...$values]', false, false],
+    ['[&$method]', false, false],
+    ['$map[$key] ?? "run"', false, true],
+    ['$map[] ?? "run"', false, false],
+    ['$map[$key] ?? $fallback', false, false],
+    ['$map[$key]', false, false],
+    ['$map ?? "run"', false, false],
+]);
+
+it('rejects referenced or unpacked literal method values', function (): void {
+    $literal = new Node\Scalar\String_('run');
+    expect(FixedMethodMap::isFixedMap(new Node\Expr\Array_([new Node\ArrayItem($literal, byRef: true)])))->toBeFalse()
+        ->and(FixedMethodMap::isFixedMap(new Node\Expr\Array_([new Node\ArrayItem($literal, unpack: true)])))->toBeFalse();
+});
+
+it('resolves only finite dynamic method targets', function (string $code, \PHPStan\Type\Type $methodType, \PHPStan\Type\Type $receiverType, array $expected): void {
+    $call = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturnCallback(static fn (Node\Expr $expression): \PHPStan\Type\Type => $expression === $call->name ? $methodType : $receiverType);
+    $scope->method('resolveName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    expect(DynamicMethodTargets::resolve($call, $scope))->toBe($expected);
+})->with([
+    'one object method' => ['$object->$method()', new ConstantStringType('run'), new ObjectType('Example'), [['target' => 'Example::run', 'requireFixed' => true]]],
+    'nullsafe method' => ['$object?->$method()', new ConstantStringType('run'), new ObjectType('Example'), [['target' => 'Example::run', 'requireFixed' => true]]],
+    'finite method union' => ['$object->$method()', new UnionType([new ConstantStringType('run'), new ConstantStringType('other')]), new ObjectType('Example'), [['target' => 'Example::run', 'requireFixed' => true], ['target' => 'Example::other', 'requireFixed' => true]]],
+    'unknown method' => ['$object->$method()', new MixedType(), new ObjectType('Example'), []],
+    'non-string method' => ['$object->$method()', new ConstantIntegerType(1), new ObjectType('Example'), []],
+    'mixed constant types' => ['$object->$method()', new UnionType([new ConstantStringType('run'), new ConstantIntegerType(1)]), new ObjectType('Example'), []],
+    'nonconstant union' => ['$object->$method()', new UnionType([new ConstantStringType('run'), new IntegerType()]), new ObjectType('Example'), []],
+    'benevolent mixed constants' => ['$object->$method()', new BenevolentUnionType([new ConstantStringType('run'), new ConstantIntegerType(1)]), new ObjectType('Example'), []],
+    'benevolent partial constants' => ['$object->$method()', new BenevolentUnionType([new ConstantStringType('run'), new IntegerType()]), new ObjectType('Example'), []],
+    'unknown receiver' => ['$object->$method()', new ConstantStringType('run'), new MixedType(), []],
+    'multiple receiver classes' => ['$object->$method()', new ConstantStringType('run'), new UnionType([new ObjectType('One'), new ObjectType('Two')]), []],
+    'static method' => ['Example::$method()', new ConstantStringType('run'), new MixedType(), [['target' => 'Example::run', 'requireFixed' => false]]],
+    'self method' => ['self::$method()', new ConstantStringType('run'), new MixedType(), [['target' => 'self::run', 'requireFixed' => true]]],
+    'uppercase self' => ['SELF::$method()', new ConstantStringType('run'), new MixedType(), [['target' => 'SELF::run', 'requireFixed' => true]]],
+    'late static binding' => ['static::$method()', new ConstantStringType('run'), new MixedType(), []],
+    'uppercase static' => ['STATIC::$method()', new ConstantStringType('run'), new MixedType(), []],
+    'dynamic class' => ['$class::run()', new MixedType(), new ConstantStringType('Example'), [['target' => 'Example::run', 'requireFixed' => false]]],
+    'unknown class' => ['$class::run()', new MixedType(), new MixedType(), []],
+    'multiple classes' => ['$class::run()', new MixedType(), new UnionType([new ConstantStringType('One'), new ConstantStringType('Two')]), []],
+    'many methods' => ['$object->$method()', new UnionType(array_map(static fn (int $index): ConstantStringType => new ConstantStringType('method' . $index), range(1, 17))), new ObjectType('Example'), []],
+    'sixteen methods' => ['$object->$method()', new UnionType(array_map(static fn (int $index): ConstantStringType => new ConstantStringType('method' . $index), range(1, 16))), new ObjectType('Example'), array_map(static fn (int $index): array => ['target' => 'Example::method' . $index, 'requireFixed' => true], range(1, 16))],
+]);
+
+it('does not inspect the receiver for an unknown method name', function (): void {
+    $call = (new ParserFactory())->createForHostVersion()->parse('<?php $object->$method();')[0]->expr;
+    $scope = $this->createMock(Scope::class);
+    $scope->expects($this->once())->method('getType')->with($call->name)->willReturn(new MixedType());
+    expect(DynamicMethodTargets::resolve($call, $scope))->toBe([]);
+});
+
+it('uses the declaring method and class for a resolved dynamic call', function (): void {
+    $call = (new ParserFactory())->createForHostVersion()->parse('<?php $object->$method();')[0]->expr;
+    $method = $this->createStub(ExtendedMethodReflection::class);
+    $method->method('getDeclaringClass')->willReturn($this->getContainer()->getByType(ReflectionProvider::class)->getClass(stdClass::class));
+    $method->method('getName')->willReturn('actual');
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturnCallback(static fn (Node\Expr $expression): \PHPStan\Type\Type => $expression === $call->name ? new ConstantStringType('alias') : new ObjectType('Example'));
+    $scope->method('getMethodReflection')->willReturn($method);
+    expect(DynamicMethodTargets::resolve($call, $scope))->toBe([['target' => 'stdClass::actual', 'requireFixed' => true]]);
+});
+
+it('does not mark non-variable method maps as verified local maps', function (): void {
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php $object->{($map = ["run"])[$_GET["key"]] ?? "run"}();')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new MixedType());
+    $event = $this->makeCollector()->processNode($node, $scope);
+    expect($event['sinks'][0])->not->toHaveKey('methodMapOffset')
+        ->and($event['sinks'][0])->not->toHaveKey('methodMapSafe');
+});
+
+it('records resolved method calls with their target sinks and arguments', function (): void {
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php $object->$method($_GET["class"]);')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturnCallback(static fn (Node\Expr $expression): \PHPStan\Type\Type => $expression === $node->name ? new ConstantStringType('run') : new ObjectType('Example'));
+    $offset = $node->getStartTokenPos();
+    expect($this->makeCollector()->processNode($node, $scope))->toBe([
+        'kind' => 'sinks',
+        'sinks' => [[
+            'kind' => 'sink', 'scope' => '::file', 'offset' => $offset, 'startOffset' => $offset, 'line' => 1,
+            'expression' => '$method', 'request' => false, 'variables' => ['method'],
+            'pattern' => 'object-method', 'targetIdentity' => '$object->{$method}()',
+        ]],
+        'calls' => [[
+            'kind' => 'namedCall', 'scope' => '::file', 'offset' => $offset,
+            'target' => 'Example::run', 'fallback' => null,
+            'arguments' => [['name' => null, 'expression' => '$_GET["class"]', 'request' => true, 'variables' => []]],
+            'requireFixed' => true,
+        ]],
+    ]);
+});
+
+it('reports dynamic method and static class targets', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/method-targets.php'], $expected);
+})->with(function (): array {
+    $object = 'CWE-470: Request input selects an object method to call. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $method = 'CWE-470: Request input selects a static method to call. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $class = 'CWE-470: Request input selects a class for a static method call. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $expected = [[$object, 11], [$object, 12], [$object, 13], [$class, 20], [$class, 21], [$method, 21], [$method, 22], [$object, 32], [$object, 40],
+        [$object, 54], [$class, 60], [$method, 61], [$class, 67], [$method, 67], [$method, 73], [$method, 76], [$class, 78]];
+
+    return ['PHP' => [false, $expected], 'Laravel' => [true, [...$expected, [$object, 18], [$class, 57], [$method, 58]]]];
+});
+
+it('selects dynamic method targets without call arguments', function (string $code, array $expected): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';');
+    $targets = DynamicMethodCallPattern::identify($nodes[0]->expr)['targets'] ?? [];
+    expect(array_keys($targets))->toBe($expected);
+})->with([
+    ['($object)->$method($argument)', ['object-method']],
+    ['$object?->$method()', ['object-method']],
+    ['$object->fixed($argument)', []],
+    ['$object->$method(...)', []],
+    ['$class::fixed()', ['static-class']],
+    ['Fixed::$method()', ['static-method']],
+    ['$class::$method()', ['static-class', 'static-method']],
+    ['Fixed::fixed()', []],
+    ['$class::$method(...)', []],
+    ['$value', []],
+]);
+
+it('records independent method target sinks and call identity', function (): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php $class::$method($_GET["argument"]);');
+    $node = $nodes[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new MixedType());
+    $event = $this->makeCollector()->processNode($node, $scope);
+    $base = ['kind' => 'sink', 'scope' => '::file', 'offset' => $node->getStartTokenPos(),
+        'startOffset' => $node->getStartTokenPos(), 'line' => 1];
+    expect($event)->toBe(['kind' => 'sinks', 'sinks' => [
+        [...$base, 'expression' => '$class', 'request' => false, 'variables' => ['class'], 'pattern' => 'static-class', 'targetIdentity' => '$class::$method()'],
+        [...$base, 'expression' => '$method', 'request' => false, 'variables' => ['method'], 'pattern' => 'static-method', 'targetIdentity' => '$class::$method()'],
+    ]]);
+});
+
+it('keeps method fingerprints specific to the target and source', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/method-targets.php';
+    $collector = $this->makeCollector();
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new MixedType());
+    $rule = new Cwe470Rule();
+    $analyse = static function (string $code) use ($file, $collector, $scope, $rule): array {
+        $node = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+
+        return $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$collector->processNode($node, $scope)]]], false), $scope);
+    };
+    $first = $analyse('$_GET["class"]::{$_POST["method"]}($_GET["argument"])');
+    $argumentsChanged = $analyse('$_GET["class"]::{$_POST["method"]}("safe")');
+    $targetChanged = $analyse('$_GET["class"]::{$_POST["other"]}("safe")');
+    expect($first)->toHaveCount(2)
+        ->and($first[0]->getIdentifier())->toBe('phpstanCwe.cwe470')
+        ->and($first[0]->getMetadata())->toMatchArray(['cwe' => 470, 'severity' => 'high', 'probability' => 80, 'url' => 'https://cwe.mitre.org/data/definitions/470.html'])
+        ->and($first[0]->getMetadata()['fingerprint'])->not->toBe($first[1]->getMetadata()['fingerprint'])
+        ->and($first[0]->getMetadata()['fingerprint'])->toBe($argumentsChanged[0]->getMetadata()['fingerprint'])
+        ->and($first[1]->getMetadata()['fingerprint'])->toBe($argumentsChanged[1]->getMetadata()['fingerprint'])
+        ->and($first[0]->getMetadata()['fingerprint'])->not->toBe($targetChanged[0]->getMetadata()['fingerprint'])
+        ->and($first[1]->getMetadata()['fingerprint'])->not->toBe($targetChanged[1]->getMetadata()['fingerprint']);
+});
+
+it('matches a method target fingerprint ignore annotation independently', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/method-targets.php';
+    $collector = $this->makeCollector();
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new MixedType());
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php $_GET["class"]::{$_POST["method"]}();')[0]->expr;
+    $event = $collector->processNode($node, $scope);
+    $rule = new Cwe470Rule();
+    $findings = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$event]]], false), $scope);
+    $offset = $node->getStartTokenPos();
+    $annotation = ['cwe' => 470, 'file' => $file, 'line' => 1, 'startOffset' => $offset,
+        'endOffset' => $offset + 1, 'startLine' => 1, 'endLine' => 1,
+        'fingerprint' => $findings[0]->getMetadata()['fingerprint'], 'reason' => 'Approved class'];
+    $remaining = $rule->processNode(new CollectedDataNode([$file => [
+        Cwe470Collector::class => [$event], CweIgnoreCollector::class => [[$annotation]],
+    ]], false), $scope);
+
+    expect($findings)->toHaveCount(2)
+        ->and($findings[0]->getTip())->toContain('phpstanCwe.cwe470.' . $annotation['fingerprint'])
+        ->and($remaining)->toHaveCount(1)
+        ->and($remaining[0]->getMetadata()['fingerprint'])->toBe($findings[1]->getMetadata()['fingerprint']);
+});
+
+it('reports reflection property and parameter class lookups', function (bool $laravel, array $lines): void {
+    $this->checkLaravelInput = $laravel;
+    $message = 'CWE-470: Request input selects a class for reflection. This lookup may trigger autoloading. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/reflection-lookup.php'], array_map(static fn (int $line): array => [$message, $line], $lines));
+})->with([
+    'PHP' => [false, [12, 13, 14, 15, 31, 38]],
+    'Laravel' => [true, [12, 13, 14, 15, 16, 17, 31, 38]],
+]);
+
+it('reports class lookups that may trigger autoloading', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/class-lookup.php'], $expected);
+})->with(function (): array {
+    $reflection = 'CWE-470: Request input selects a class for reflection. This lookup may trigger autoloading. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $autoload = 'CWE-470: Request input selects a class for lookup. This lookup may trigger autoloading. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $expected = [[$reflection, 12], [$reflection, 13], [$autoload, 17], [$autoload, 18], [$autoload, 20], [$autoload, 22], [$autoload, 23], [$autoload, 25], [$autoload, 39]];
+
+    return ['PHP' => [false, $expected], 'Laravel' => [true, [...$expected, [$autoload, 27]]]];
+});
+
+it('selects only supported class lookup arguments', function (string $code, ?string $expected, bool $option = true): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';');
+    $scope = $this->createStub(Scope::class);
+    $scope->method('resolveName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    $scope->method('getType')->willReturn(new ConstantBooleanType($option));
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturnCallback(static fn (Node\Name $name): ?string => $name->toString() === 'unknown' ? null : $name->toString());
+    $lookup = ClassLookupPattern::identify($nodes[0]->expr, $scope, $provider);
+    expect($lookup === null ? null : [$lookup['pattern'], $lookup['target']->name])->toBe($expected === null ? null : [$expected, 'target']);
+})->with([
+    'class' => ['new ReflectionClass($target)', 'reflection-lookup'],
+    'method' => ['new ReflectionMethod(objectOrMethod: $target, method: "run")', 'reflection-lookup'],
+    'method class created dynamically' => ['new ReflectionMethod(new $target(), "run")', 'reflection-lookup'],
+    'method fixed object' => ['new ReflectionMethod(new Example($target), "run")', null],
+    'property class' => ['new ReflectionProperty($target, "name")', 'reflection-lookup'],
+    'property named class' => ['new ReflectionProperty(property: "name", class: $target)', 'reflection-lookup'],
+    'property fixed object' => ['new ReflectionProperty(new Example($target), "name")', null],
+    'parameter array' => ['new ReflectionParameter([$target, "run"], 0)', 'reflection-lookup'],
+    'parameter named reverse keys' => ['new ReflectionParameter(param: 0, function: [1 => "run", 0 => $target])', 'reflection-lookup'],
+    'parameter explicit keys' => ['new ReflectionParameter([0 => $target, 1 => "run"], 0)', 'reflection-lookup'],
+    'parameter dynamic object' => ['new ReflectionParameter([new $target(), "run"], 0)', 'reflection-lookup'],
+    'parameter fixed object' => ['new ReflectionParameter([new Example($target), "run"], 0)', null],
+    'parameter function' => ['new ReflectionParameter($target, 0)', null],
+    'parameter missing class' => ['new ReflectionParameter([1 => $target], 0)', null],
+    'parameter missing method' => ['new ReflectionParameter([$target], 0)', null],
+    'parameter empty array' => ['new ReflectionParameter([], 0)', null],
+    'parameter extra item' => ['new ReflectionParameter([$target, "run", "extra"], 0)', null],
+    'parameter duplicate key' => ['new ReflectionParameter([0 => $target, 0 => "other", 1 => "run"], 0)', null],
+    'parameter string key' => ['new ReflectionParameter(["class" => $target, "run"], 0)', null],
+    'parameter dynamic key' => ['new ReflectionParameter([$key => $target, "run"], 0)', null],
+    'parameter unpacked array' => ['new ReflectionParameter([...$target, "run"], 0)', null],
+    'parameter reference' => ['new ReflectionParameter([&$target, "run"], 0)', null],
+    'parameter constructor unpacked' => ['new ReflectionParameter(...$target)', null],
+    'other constructor' => ['new Other($target)', null],
+    'dynamic constructor' => ['new $target()', null],
+    'class lookup' => ['class_exists($target)', 'autoload'],
+    'case insensitive' => ['CLASS_EXISTS($target)', 'autoload'],
+    'interface lookup' => ['interface_exists(interface: $target)', 'autoload'],
+    'trait lookup' => ['trait_exists($target)', 'autoload'],
+    'trait named target' => ['trait_exists(trait: $target, autoload: true)', 'autoload'],
+    'trait autoload disabled' => ['trait_exists($target, false)', null, false],
+    'enum lookup' => ['enum_exists($target)', 'autoload'],
+    'enum named target' => ['enum_exists(enum: $target, autoload: true)', 'autoload'],
+    'enum autoload disabled' => ['enum_exists($target, false)', null, false],
+    'is a disabled by default' => ['is_a($target, "Base")', null],
+    'is a enabled' => ['is_a($target, "Base", allow_string: true)', 'autoload'],
+    'is a disabled' => ['is_a($target, "Base", false)', null, false],
+    'subclass enabled by default' => ['is_subclass_of($target, "Base")', 'autoload'],
+    'subclass named target' => ['is_subclass_of(object_or_class: $target, class: "Base", allow_string: true)', 'autoload'],
+    'subclass enabled positional' => ['is_subclass_of($target, "Base", true)', 'autoload'],
+    'subclass disabled' => ['is_subclass_of($target, "Base", false)', null, false],
+    'class lookup disabled' => ['class_exists($target, false)', null, false],
+    'class lookup enabled' => ['class_exists(autoload: true, class: $target)', 'autoload'],
+    'lookup dynamic new' => ['class_exists(new $target())', 'autoload'],
+    'lookup fixed new' => ['class_exists(new Example($target))', null],
+    'missing target' => ['class_exists(autoload: true)', null],
+    'unpacked' => ['class_exists(...$target)', null],
+    'unknown named argument' => ['class_exists(other: $target)', null],
+    'unknown option' => ['class_exists($target, other: true)', null],
+    'extra argument' => ['class_exists($target, true, true)', null],
+    'duplicate argument' => ['class_exists($target, class: $target)', null],
+    'positional after named' => ['class_exists(autoload: true, $target)', null],
+    'positional after two named' => ['is_a(object_or_class: $target, class: "Base", true)', null],
+    'shadowed function' => ['Other\class_exists($target)', null],
+    'unknown function' => ['unknown($target)', null],
+    'dynamic function' => ['$target()', null],
+    'first-class callable' => ['class_exists(...)', null],
+    'other expression' => ['$target', null],
+]);
+
+it('records class lookup sink and call fields together', function (): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php class_exists($_GET["class"]);');
+    $event = $this->makeCollector()->processNode($nodes[0]->expr, $this->createStub(Scope::class));
+    expect($event['targetSink'])->toBe([
+        'kind' => 'sink', 'scope' => '::file',
+        'offset' => $nodes[0]->expr->getStartTokenPos(), 'startOffset' => $nodes[0]->expr->getStartTokenPos(), 'line' => 1,
+        'expression' => '$_GET["class"]', 'request' => true, 'variables' => [], 'pattern' => 'autoload',
+    ])->and($event['kind'])->toBe('namedCall');
+});
+
+it('reports request input that selects reflection invocation targets', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/reflection.php'], $expected);
+})->with(function (): array {
+    $class = 'CWE-470: Request input selects a class through reflection. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $function = 'CWE-470: Request input selects a function through reflection. Select a function from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $method = 'CWE-470: Request input selects a method through reflection. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $lookup = 'CWE-470: Request input selects a class for reflection. This lookup may trigger autoloading. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $expected = [[$class, 14], [$class, 15], [$class, 16], [$class, 19], [$function, 22], [$function, 23], [$method, 28], [$method, 30], [$function, 42], [$class, 62],
+        [$class, 89], [$function, 90], [$method, 91], [$method, 92], [$method, 93], [$function, 94], [$method, 95],
+        ['CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html', 93],
+        ...array_map(static fn (int $line): array => [$lookup, $line], [12, 19, 27, 50, 61, 89, 92, 93])];
+
+    return ['PHP' => [false, $expected], 'Laravel' => [true, [...$expected, [$class, 35], [$lookup, 34]]]];
+});
+
+it('selects only supported built-in reflection invocation methods', function (Node $node, \PHPStan\Type\Type $type, ?string $expected): void {
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn($type);
+    expect(ReflectionInvocationPattern::identify($node, $scope))->toBe($expected);
+})->with([
+    'class' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'NewInstance'), new ObjectType(ReflectionClass::class), 'reflection-class'],
+    'function' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'invokeArgs'), new ObjectType(ReflectionFunction::class), 'reflection-function'],
+    'method' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'invoke'), new ObjectType(ReflectionMethod::class), 'reflection-method'],
+    'unrelated' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'invoke'), new ObjectType(stdClass::class), null],
+    'wrong method' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'getName'), new ObjectType(ReflectionClass::class), null],
+    'unknown receiver' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'invoke'), new MixedType(), null],
+    'nullable receiver' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'invoke'), new UnionType([new ObjectType(ReflectionFunction::class), new NullType()]), null],
+    'multiple receiver classes' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'invoke'), new UnionType([new ObjectType(ReflectionFunction::class), new ObjectType(ReflectionMethod::class)]), null],
+    'dynamic method' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), new Node\Expr\Variable('name')), new ObjectType(ReflectionClass::class), null],
+    'first-class callable' => [new Node\Expr\MethodCall(new Node\Expr\Variable('r'), 'newInstance', [new Node\VariadicPlaceholder()]), new ObjectType(ReflectionClass::class), null],
+    'static call' => [new Node\Expr\StaticCall(new Node\Name('ReflectionClass'), 'newInstance'), new ObjectType(ReflectionClass::class), null],
+]);
+
+it('extracts reflection constructor selectors without treating other arguments as selectors', function (string $code, ?array $expected): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';');
+    $scope = $this->createStub(Scope::class);
+    $scope->method('resolveName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    $result = ReflectionInvocationPattern::constructorTargets($nodes[0]->expr, $scope);
+    expect($result === null ? null : [$result['class'], array_map(static fn (Node\Expr $target): string => $target->name, $result['targets'])])->toBe($expected);
+})->with([
+    'class' => ['new ReflectionClass($class)', ['reflectionclass', ['class']]],
+    'function' => ['new ReflectionFunction(function: $function)', ['reflectionfunction', ['function']]],
+    'method' => ['new ReflectionMethod(method: $method, objectOrMethod: $class)', ['reflectionmethod', ['method', 'class']]],
+    'fixed object' => ['new ReflectionMethod(new Example($argument), $method)', ['reflectionmethod', ['method']]],
+    'dynamic object' => ['new ReflectionClass(new $class($argument))', ['reflectionclass', ['class']]],
+    'anonymous object' => ['new ReflectionClass(new class($argument) {})', ['reflectionclass', []]],
+    'unrelated' => ['new Other($value)', null],
+    'unrelated without arguments' => ['new Other()', null],
+    'dynamic constructor' => ['new $class($value)', null],
+    'non-constructor' => ['$value', null],
+    'unpacked' => ['new ReflectionClass(...$values)', null],
+    'unknown name' => ['new ReflectionClass(other: $value)', null],
+    'extra argument' => ['new ReflectionClass($value, $other)', null],
+    'duplicate argument' => ['new ReflectionClass($value, objectOrClass: $other)', null],
+]);
+
+it('keeps reflection method selectors even when a selector constructs an object', function (): void {
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php new ReflectionMethod($class, new Example($argument));');
+    $scope = $this->createStub(Scope::class);
+    $scope->method('resolveName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    $result = ReflectionInvocationPattern::constructorTargets($nodes[0]->expr, $scope);
+    expect($result['targets'])->toHaveCount(2)
+        ->and($result['targets'][1])->toBeInstanceOf(Node\Expr\New_::class);
+});
+
+it('records reflection invocation sink fields and distinct selector variables', function (): void {
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new ObjectType(ReflectionMethod::class));
+    $scope->method('resolveName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    $node = new Node\Expr\MethodCall(new Node\Expr\Variable('reflection'), 'invoke', [], ['startTokenPos' => 10, 'startLine' => 4]);
+    $event = $this->makeCollector()->processNode($node, $scope);
+    expect($event['targetSink'])->toBe([
+        'kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10, 'line' => 4,
+        'expression' => '$reflection', 'request' => false, 'variables' => ['reflection'], 'pattern' => 'reflection-method',
+    ]);
+
+    $nodes = (new ParserFactory())->createForHostVersion()->parse('<?php $reflection = new ReflectionMethod($a, $a . $b);');
+    $assignment = $this->makeCollector()->processNode($nodes[0]->expr, $scope);
+    expect($assignment['variables'])->toBe(['a', 'b']);
+});
+
+it('reports request input that selects a variable function target', function (bool $laravel, array $lines): void {
+    $this->checkLaravelInput = $laravel;
+    $message = 'CWE-470: Request input selects a function to call. Select a function from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $this->analyse(
+        [__DIR__ . '/../fixtures/CWE-470/function-targets.php'],
+        array_map(static fn (int $line): array => [$message, $line], $lines),
+    );
+})->with([
+    'PHP' => [false, [9, 16, 19, 27, 39, 47]],
+    'Laravel' => [true, [9, 16, 19, 21, 27, 38, 39, 47]],
+]);
+
+it('selects only variable function invocation targets', function (): void {
+    $variable = new Node\Expr\Variable('function');
+    $call = new Node\Expr\FuncCall($variable);
+    $creation = new Node\Expr\FuncCall($variable, [new Node\VariadicPlaceholder()]);
+    $closure = new Node\Expr\Closure();
+    $arrow = new Node\Expr\ArrowFunction(['expr' => new Node\Scalar\String_('value')]);
+
+    expect(VariableFunctionCallPattern::target($call))->toBe($variable)
+        ->and(VariableFunctionCallPattern::target($creation))->toBeNull()
+        ->and(VariableFunctionCallPattern::target(new Node\Expr\FuncCall(new Node\Name('strlen'))))->toBeNull()
+        ->and(VariableFunctionCallPattern::target(new Node\Expr\FuncCall($closure)))->toBeNull()
+        ->and(VariableFunctionCallPattern::target(new Node\Expr\FuncCall($arrow)))->toBeNull()
+        ->and(VariableFunctionCallPattern::target($variable))->toBeNull();
+});
+
+it('records a variable call and its target separately from arguments', function (): void {
+    $node = new Node\Expr\FuncCall(new Node\Expr\Variable('target'), [
+        new Node\Arg(new Node\Expr\ArrayDimFetch(new Node\Expr\Variable('_GET'), new Node\Scalar\String_('argument'))),
+    ], ['startTokenPos' => 10, 'startLine' => 4]);
+    $event = $this->makeCollector()->processNode($node, $this->createStub(Scope::class));
+
+    expect($event)->toBe([
+        'kind' => 'variableCall', 'scope' => '::file', 'offset' => 10, 'variable' => 'target',
+        'arguments' => [['name' => null, 'expression' => '$_GET[\'argument\']', 'request' => true, 'variables' => []]],
+        'targetSink' => ['kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10,
+            'line' => 4, 'expression' => '$target', 'request' => false, 'variables' => ['target'], 'pattern' => 'function'],
+    ]);
+});
 
 it('recognises fixed class maps without accepting mutable maps', function (bool $laravel): void {
     $this->checkLaravelInput = $laravel;
@@ -433,7 +874,7 @@ it('keeps closure call arguments and captures separate', function (): void {
 it('does not follow ambiguous method dispatch or replaced closure variables', function (): void {
     $message = 'CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
     $this->analyse([__DIR__ . '/../fixtures/CWE-470/callable-limits.php'], [
-        [$message, 14], [$message, 39],
+        [$message, 14], [$message, 22], [$message, 39],
     ]);
 });
 
@@ -448,7 +889,7 @@ it('rejects methods without a body or a resolvable class', function (): void {
 
     expect($collector->processNode($classMethod, $scope))->toBeNull()
         ->and($collector->processNode($abstractMethod, $classScope))->toBeNull()
-        ->and($collector->processNode(new Node\Expr\StaticCall(new Node\Expr\Variable('class'), 'create'), $scope))->toBeNull()
+        ->and($collector->processNode(new Node\Expr\StaticCall(new Node\Expr\Variable('class'), 'create'), $scope)['sinks'][0]['pattern'])->toBe('static-class')
         ->and($collector->processNode(new Node\Expr\StaticCall(new Node\Name('static'), 'create'), $scope))->toBeNull()
         ->and($collector->processNode(new Node\Expr\StaticCall(new Node\Name('STATIC'), 'create'), $scope))->toBeNull()
         ->and($collector->processNode(new Node\Expr\MethodCall(new Node\Expr\Variable('object'), 'create'), $scope))->toBeNull();
@@ -488,7 +929,9 @@ it('does not record a concatenated closure as a callable assignment', function (
 it('does not treat other expressions as local closure variables', function (): void {
     $call = new Node\Expr\FuncCall(new Node\Expr\ArrayDimFetch(new Node\Expr\Variable('callbacks'), new Node\Scalar\String_('key')));
 
-    expect($this->makeCollector()->processNode($call, $this->createStub(Scope::class)))->toBeNull();
+    expect($this->makeCollector()->processNode($call, $this->createStub(Scope::class)))->toMatchArray([
+        'kind' => 'sink', 'pattern' => 'function', 'variables' => ['callbacks'],
+    ]);
 });
 
 it('marks reference and variadic closure parameters as unsupported', function (): void {
@@ -743,8 +1186,8 @@ it('keeps facts distinct and sorted during local resolution', function (): void 
         'variable' => 'class', 'expression' => '$class = $value', 'request' => false,
         'variables' => ['value', 'value'],
     ];
-    expect(invade(new Cwe470Rule())->resolveFacts($event, ['value' => ['z', 'a', 'z']], true))
-        ->toBe(['$class = $value', 'a', 'z']);
+    expect(invade(new Cwe470Rule())->resolveFacts($event, ['value' => ['ordinary' => ['z', 'a', 'z'], 'method' => ['a']]], true))
+        ->toBe(['ordinary' => ['$class = $value', 'a', 'z'], 'method' => ['$class = $value', 'a']]);
 });
 
 it('sorts findings by sink position instead of call order', function (): void {
@@ -869,6 +1312,81 @@ it('filters findings and retains report metadata', function (): void {
             __DIR__ . '/../fixtures/CWE-470/class-instantiation.php', '::file', '$_GET[\'class\']', '$_GET[\'class\']',
         ]))
         ->and((new Cwe470Rule(81))->processNode($node, $scope))->toBe([]);
+});
+
+it('distinguishes function target fingerprints and matches their ignore annotations', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/function-targets.php';
+    $sink = ['kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10,
+        'line' => 4, 'expression' => '$_GET[\'target\']', 'request' => true, 'variables' => [], 'pattern' => 'function'];
+    $rule = new Cwe470Rule();
+    $scope = $this->createStub(Scope::class);
+    $finding = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$sink]]], false), $scope)[0];
+    $fingerprint = $finding->getMetadata()['fingerprint'];
+    $annotation = ['cwe' => 470, 'file' => $file, 'line' => 3, 'startOffset' => 9, 'endOffset' => 11,
+        'startLine' => 4, 'endLine' => 4, 'fingerprint' => $fingerprint, 'reason' => 'Approved function'];
+    $annotated = new CollectedDataNode([$file => [Cwe470Collector::class => [$sink], CweIgnoreCollector::class => [[$annotation]]]], false);
+    $changed = $sink;
+    $changed['expression'] = '$_POST[\'target\']';
+    $changedNode = new CollectedDataNode([$file => [Cwe470Collector::class => [$changed], CweIgnoreCollector::class => [[$annotation]]]], false);
+    $classSink = $sink;
+    unset($classSink['pattern']);
+    $classFinding = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$classSink]]], false), $scope)[0];
+    $changedErrors = $rule->processNode($changedNode, $scope);
+
+    expect($finding->getIdentifier())->toBe('phpstanCwe.cwe470')
+        ->and($finding->getLine())->toBe(4)
+        ->and($finding->getMetadata())->toMatchArray(['cwe' => 470, 'severity' => 'high', 'probability' => 80, 'url' => 'https://cwe.mitre.org/data/definitions/470.html'])
+        ->and($fingerprint)->toBe(CweFingerprint::make(470, [$file, '::file', 'function', $sink['expression'], $sink['expression']]))
+        ->and($fingerprint)->not->toBe($classFinding->getMetadata()['fingerprint'])
+        ->and($finding->getTip())->toContain('phpstanCwe.cwe470.' . $fingerprint)
+        ->and($rule->processNode($annotated, $scope))->toBe([])
+        ->and((new Cwe470Rule(81))->processNode($annotated, $scope))->toBe([])
+        ->and(array_map(static fn ($error): string => $error->getIdentifier(), $changedErrors))->toBe(['phpstanCwe.cwe470', 'phpstanCwe.unmatchedAnnotation']);
+});
+
+it('uses reflection patterns and sources in fingerprint ignore annotations', function (string $pattern): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/reflection.php';
+    $assignment = ['kind' => 'assignment', 'scope' => '::file', 'offset' => 1, 'startOffset' => 1,
+        'variable' => 'reflection', 'expression' => '$reflection = $_GET[\'target\']', 'request' => true, 'variables' => []];
+    $sink = ['kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10,
+        'line' => 4, 'expression' => '$reflection', 'request' => false, 'variables' => ['reflection'], 'pattern' => $pattern];
+    $rule = new Cwe470Rule();
+    $scope = $this->createStub(Scope::class);
+    $finding = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$assignment, $sink]]], false), $scope)[0];
+    $fingerprint = $finding->getMetadata()['fingerprint'];
+    $annotation = ['cwe' => 470, 'file' => $file, 'line' => 3, 'startOffset' => 9, 'endOffset' => 11,
+        'startLine' => 4, 'endLine' => 4, 'fingerprint' => $fingerprint, 'reason' => 'Approved target'];
+    $annotated = new CollectedDataNode([$file => [Cwe470Collector::class => [$assignment, $sink], CweIgnoreCollector::class => [[$annotation]]]], false);
+    $assignment['expression'] = '$reflection = $_POST[\'target\']';
+    $changed = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$assignment, $sink], CweIgnoreCollector::class => [[$annotation]]]], false), $scope);
+
+    expect($finding->getIdentifier())->toBe('phpstanCwe.cwe470')
+        ->and($finding->getLine())->toBe(4)
+        ->and($finding->getMetadata())->toMatchArray(['cwe' => 470, 'severity' => 'high', 'probability' => 80, 'url' => 'https://cwe.mitre.org/data/definitions/470.html'])
+        ->and($fingerprint)->toBe(CweFingerprint::make(470, [$file, '::file', $pattern, '$reflection', '$reflection = $_GET[\'target\']']))
+        ->and($finding->getTip())->toContain('phpstanCwe.cwe470.' . $fingerprint)
+        ->and($rule->processNode($annotated, $scope))->toBe([])
+        ->and(array_map(static fn ($error): string => $error->getIdentifier(), $changed))->toBe(['phpstanCwe.cwe470', 'phpstanCwe.unmatchedAnnotation']);
+})->with(['reflection-class', 'reflection-function', 'reflection-method', 'reflection-lookup', 'autoload']);
+
+it('keeps lookup and invocation findings separate at one position', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/reflection.php';
+    $lookup = ['kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10,
+        'line' => 4, 'expression' => '$_GET[\'class\']', 'request' => true, 'variables' => [], 'pattern' => 'reflection-lookup'];
+    $invocation = [...$lookup, 'pattern' => 'reflection-class'];
+    $rule = new Cwe470Rule();
+    $scope = $this->createStub(Scope::class);
+    $findings = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$lookup, $invocation]]], false), $scope);
+    $annotation = ['cwe' => 470, 'file' => $file, 'line' => 3, 'startOffset' => 9, 'endOffset' => 11,
+        'startLine' => 4, 'endLine' => 4, 'fingerprint' => $findings[0]->getMetadata()['fingerprint'], 'reason' => 'Approved lookup'];
+    $remaining = $rule->processNode(new CollectedDataNode([$file => [
+        Cwe470Collector::class => [$lookup, $invocation], CweIgnoreCollector::class => [[$annotation]],
+    ]], false), $scope);
+
+    expect($findings)->toHaveCount(2)
+        ->and($findings[0]->getMetadata()['fingerprint'])->not->toBe($findings[1]->getMetadata()['fingerprint'])
+        ->and($remaining)->toHaveCount(1)
+        ->and($remaining[0]->getMetadata()['fingerprint'])->toBe($findings[1]->getMetadata()['fingerprint']);
 });
 
 it('changes the fingerprint when a tracked assignment changes', function (): void {

@@ -24,10 +24,10 @@ checks, and report creation where they apply.
 
 | Pattern group | First patterns to assess |
 |---------------|--------------------------|
-| Class selection and creation | `ReflectionClass` and its instance-creation methods |
-| Function and method selection | Variable calls, callback functions, `ReflectionFunction`, and `ReflectionMethod` |
+| Class selection and creation | More class-creation patterns and verified allow-lists |
+| Function and method selection | Callback functions, verified function maps, and more method map forms |
 | Property and parameter selection | `ReflectionProperty` and `ReflectionParameter`; confirm that each use can select code or cause a security impact before reporting it |
-| Class lookup and autoloading | Class lookup functions and type checks that can call an autoloader |
+| Class lookup and autoloading | Additional operations that can call an autoloader |
 
 Build the rule in these stages:
 
@@ -41,8 +41,8 @@ Build the rule in these stages:
    `method_exists()` as proof that a target is approved.
 4. Assess reflection property and parameter access. Add a pattern only when
    its effect is within CWE-470 and the rule can explain the risk.
-5. Add class lookup and autoloading checks. Track autoloader effects separately
-   from object creation and function calls.
+5. Extend class lookup and autoloading checks to other operations. Track
+   autoloader effects separately from object creation and function calls.
 6. Add tests and documentation for each new pattern and configuration.
    Test an unsafe value, a fixed target, a relevant allow-list, and a similar
    unsupported case. Test that the Laravel version recognises supported request
@@ -58,42 +58,28 @@ in the finding.
 These checks are separate from tracking an argument into a method. They check
 the value that selects the function or method to call.
 
-1. Add separate patterns for variable function calls, object method calls,
-   and static method calls. Check the function name, method name, and dynamic
-   class name where each can select a target. Do not treat ordinary call
-   arguments as target selectors.
-2. Add patterns for `call_user_func`, `call_user_func_array`,
+1. Add patterns for `call_user_func`, `call_user_func_array`,
    `forward_static_call`, and `forward_static_call_array`. Resolve the PHP
    function name and check the callable argument, including supported array
    callables and named arguments. Do not report first-class callable creation
    as an invocation.
-3. Use the shared request source and flow checks. Recognise an allow-list only
+2. Use the shared request source and flow checks. Recognise an allow-list only
    when the rule can verify every possible target. `is_callable()`,
    `method_exists()`, and a type check do not prove that a target is approved.
-4. Give each pattern a reason that identifies the selected target. Keep the
+3. Give each pattern a reason that identifies the selected target. Keep the
    CWE-470 identifier, report format, and fingerprint annotations. Include
    the pattern and target in the fingerprint.
-5. Test PHP and Laravel request input, fixed targets, supported allow-lists,
+4. Test PHP and Laravel request input, fixed targets, supported allow-lists,
    local and cross-scope flows, shadowed function names, named arguments,
    unrelated receivers, and unsupported dynamic values. Check the report line,
    metadata, fingerprint changes, and both configurations. Document each
    pattern's limits before it is enabled.
 
-#### ReflectionClass
-  * Detect `ReflectionClass($className)` with direct request input.
-  * Detect `ReflectionClass::newInstance($args)` with direct request input.
-  * Detect `ReflectionClass::newInstanceArgs($args)` with direct request input.
-  * Detect `ReflectionClass::newInstanceWithoutConstructor()` with direct request input.
+#### Reflection
 
-#### ReflectionMethod
-  * Detect `ReflectionMethod($className, $methodName)` with direct request input.
-  * Detect `ReflectionMethod::invoke($object, $args)` with direct request input.
-  * Detect `ReflectionMethod::invokeArgs($object, $args)` with direct request input.
-
-#### ReflectionFunction
-  * Detect `ReflectionFunction($functionName)` with direct request input.
-  * Detect `ReflectionFunction::invoke($args)` with direct request input.
-  * Detect `ReflectionFunction::invokeArgs($args)` with direct request input.
+Extend reflection receiver and constructor argument tracking only where the
+rule can identify the selected target. Assess property and parameter metadata
+selection and access separately. See the rule document for the current limits.
 
 #### ReflectionProperty
   * Detect `ReflectionProperty($className, $propertyName)` with direct request input.
@@ -103,21 +89,11 @@ the value that selects the function or method to call.
 #### ReflectionParameter
   * Detect `ReflectionParameter($functionName, $parameterName)` with direct request input.
 
-#### Variable functions and methods
-* `$func()`
-* `$obj->$method()`
-* `Class::$method()`
-
+#### Callback functions
 * Detect `call_user_func($functionName)` with direct request input.
 * Detect `call_user_func_array($functionName, $args)` with direct request input.
 * Detect `forward_static_call($functionName, $args)` with direct request input.
 * Detect `forward_static_call_array($functionName, $args)` with direct request input.
-* is_a() / is_subclass_of() - with request input - Checks class type or inheritance. With $allow_string = true, a string class name from user input can trigger autoloading before type checks complete.
-
-From the PHP Docs:
-
-    allow_string - If this parameter is set to false, a string class name as object_or_class is not allowed. This also prevents calling the autoloader if the class doesn't exist.
-
 ### Samples:
 
 #### Unsafe:
