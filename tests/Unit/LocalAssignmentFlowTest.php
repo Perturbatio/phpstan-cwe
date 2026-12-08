@@ -42,3 +42,21 @@ it('sorts events and replaces local facts without changing copies or other scope
         ->and(array_column($resolved, 1))->toBe([false, false, false, true])
         ->and(iterator_to_array(LocalAssignmentFlow::sinks([], static fn (): bool => false)))->toBe([]);
 });
+
+it('copies facts from a source scope without changing the source', function (): void {
+    $events = [
+        ['kind' => 'assignment', 'scope' => 'outer', 'offset' => 1, 'variable' => 'class', 'value' => true],
+        ['kind' => 'assignment', 'scope' => 'inner', 'sourceScope' => 'outer', 'offset' => 2, 'variable' => 'class', 'source' => 'class'],
+        ['kind' => 'assignment', 'scope' => 'outer', 'offset' => 3, 'variable' => 'class', 'value' => false],
+        ['kind' => 'sink', 'scope' => 'inner', 'offset' => 4, 'source' => 'class'],
+        ['kind' => 'sink', 'scope' => 'outer', 'offset' => 5, 'source' => 'class'],
+        ['kind' => 'assignment', 'scope' => 'empty', 'sourceScope' => 'missing', 'offset' => 6, 'variable' => 'class', 'source' => 'class'],
+        ['kind' => 'sink', 'scope' => 'empty', 'offset' => 7, 'source' => 'class'],
+    ];
+    $results = iterator_to_array(LocalAssignmentFlow::sinks(
+        $events,
+        static fn (array $event, array $variables): bool => $event['value'] ?? ($variables[$event['source']] ?? false),
+    ));
+
+    expect(array_column($results, 1))->toBe([true, false, false]);
+});

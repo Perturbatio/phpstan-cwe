@@ -244,22 +244,22 @@ final class RequestInput
 
         if ($matchResultsOnly && $node instanceof Ternary) {
             if ($node->if === null) {
-                return self::contains($node->cond, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true)
-                    || self::contains($node->else, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true);
+                $first = self::contains($node->cond, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true);
+            } else {
+                $first = self::contains($node->if, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true);
             }
+            $second = self::contains($node->else, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true);
 
-            return self::contains($node->if, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true)
-                || self::contains($node->else, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true);
+            return $first || $second;
         }
 
         if ($matchResultsOnly && $node instanceof Match_) {
+            $containsInput = false;
             foreach ($node->arms as $arm) {
-                if (self::contains($arm->body, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true)) {
-                    return true;
-                }
+                $containsInput = self::contains($arm->body, $isSafeHtmlEscape, $isAdditionalRequestInput, $isAssignedInput, $skipAnonymousFunctions, $isCalledInput, $ignoreNumericCasts, true) || $containsInput;
             }
 
-            return false;
+            return $containsInput;
         }
 
         $containsInput = false;
@@ -305,6 +305,34 @@ final class RequestInput
         ReflectionProvider $reflectionProvider,
         ?callable $isAssignedInput = null,
         bool $includeLaravelInput = false,
+    ): bool {
+        return self::inSelectedValue($node, $scope, $reflectionProvider, $isAssignedInput, $includeLaravelInput);
+    }
+
+    /**
+     * Find request input in a class selection expression.
+     *
+     * @param (callable(string): bool)|null $isAssignedInput
+     */
+    // The parameter declaration cannot be covered; the default input test checks PHP-only detection.
+    // @pest-mutate-ignore
+    public static function inClassName(
+        Node $node,
+        Scope $scope,
+        ReflectionProvider $reflectionProvider,
+        ?callable $isAssignedInput = null,
+        bool $includeLaravelInput = false,
+    ): bool {
+        return self::inSelectedValue($node, $scope, $reflectionProvider, $isAssignedInput, $includeLaravelInput);
+    }
+
+    /** @param (callable(string): bool)|null $isAssignedInput */
+    private static function inSelectedValue(
+        Node $node,
+        Scope $scope,
+        ReflectionProvider $reflectionProvider,
+        ?callable $isAssignedInput,
+        bool $includeLaravelInput,
     ): bool {
         $laravelRequestInput = $includeLaravelInput ? new LaravelRequestInput($reflectionProvider) : null;
 

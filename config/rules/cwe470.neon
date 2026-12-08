@@ -1,0 +1,21 @@
+services:
+    phpstanCwe.ignoreCollector:
+        class: Perturbatio\PhpstanCwe\Ignore\CweIgnoreCollector
+        tags:
+            - phpstan.collector
+    -
+        class: Perturbatio\PhpstanCwe\Rules\Cwe470\ClassInstantiationPattern
+    phpstanCwe.cwe470Collector:
+        class: Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470Collector
+        tags:
+            - phpstan.collector
+    phpstanCwe.cwe470FixedMapCollector:
+        class: Perturbatio\PhpstanCwe\Rules\Cwe470\FixedClassMapCollector
+        tags:
+            - phpstan.collector
+    -
+        class: Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470Rule
+        arguments:
+            minProbability: %phpstanCwe.minProbability%
+        tags:
+            - phpstan.rules.rule

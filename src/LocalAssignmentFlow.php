@@ -24,7 +24,10 @@ final class LocalAssignmentFlow
      * an assignment flag. Only sinks are returned. This is a source-order scan,
      * not an analysis of branches, loops, or calls between functions.
      *
-     * @template TAssignment of array{kind: 'assignment', scope: string, offset: int, variable: string}
+     * An assignment can use `sourceScope` to copy facts from another scope.
+     * The assignment still saves the result in its own scope.
+     *
+     * @template TAssignment of array{kind: 'assignment', scope: string, offset: int, variable: string, sourceScope?: string}
      * @template TSink of array{kind: 'sink', scope: string, offset: int}
      * @template TFacts
      * @param list<TAssignment|TSink|null> $events
@@ -38,7 +41,8 @@ final class LocalAssignmentFlow
 
         $variablesByScope = [];
         foreach ($events as $event) {
-            $variables = $variablesByScope[$event['scope']] ?? [];
+            $sourceScope = $event['kind'] === 'assignment' ? ($event['sourceScope'] ?? $event['scope']) : $event['scope'];
+            $variables = $variablesByScope[$sourceScope] ?? [];
             $isAssignment = $event['kind'] === 'assignment';
             $facts = $resolveFacts($event, $variables, $isAssignment);
             if ($event['kind'] === 'assignment') {

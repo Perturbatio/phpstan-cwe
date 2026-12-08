@@ -32,6 +32,7 @@ An ignore annotation is a comment used to tell PHPStan to ignore a specific erro
 
 - After you change PHP code, run `composer format` and then `composer analyse`.
 - Run both commands before you finish the task.
+- When using the phpstan documentation to check a type via URL https://phpstan.org/error-identifiers/, store information about this error and resolution in skills/php-stan/errors/ creating one file per identifier so that this can be used for future checks.
 
 Implementation plan
 1. Set the package contract. Add PHPStan as a package dependency. State the supported PHP and PHPStan versions. Keep rule classes small and use descriptive names.

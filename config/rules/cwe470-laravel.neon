@@ -1,0 +1,7 @@
+includes:
+    - cwe470.neon
+
+services:
+    phpstanCwe.cwe470Collector:
+        arguments:
+            checkLaravelInput: true

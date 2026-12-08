@@ -2,7 +2,20 @@
 
 declare(strict_types=1);
 
-pest()->tia()->defaultBranch('main')->always();
+$isXdebugDebugging = static function (): bool {
+    if (! function_exists('xdebug_info')) {
+        return false;
+    }
+
+    /** @var list<string> $modes */
+    $modes = xdebug_info('mode');
+
+    return in_array('debug', $modes, true);
+};
+
+if (! $isXdebugDebugging()) {
+    pest()->tia()->defaultBranch('main')->always();
+}
 
 require_once __DIR__ . '/Support/AnalysesWithoutFingerprints.php';
 

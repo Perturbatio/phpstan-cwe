@@ -15,7 +15,7 @@ shell_exec($command);
 ```
 
 - `cweNN` is the CWE number of the rule: `cwe22`, `cwe78`, `cwe79`, `cwe89`, `cwe95`,
-  `cwe98`, or `cwe306`.
+  `cwe98`, `cwe306`, `cwe352`, or `cwe470`.
 - `<fingerprint>` is the 64-character hash from the report tip. Copy it from
   the tip. A fingerprint is lower-case hexadecimal.
 - The reason in parentheses must have at least two words.
@@ -62,6 +62,7 @@ change it.
 | CWE-95 | Function or method name, closure position, `eval()` expression, input sources, and method calls that assign unknown values that reach `eval()` |
 | CWE-98 | Include expression, scope, request sources, and probability score |
 | CWE-306 | Route method and arguments (not the handler), handler, and critical operation |
+| CWE-470 | Function or method name, closure position, target, and tracked input assignments. Function, reflection, class lookup, dynamic method, and callback targets also include the pattern. Dynamic method targets include the call without its arguments. Callback targets include the helper name |
 
 ## Limitations
 
