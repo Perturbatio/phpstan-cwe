@@ -1,9 +1,25 @@
 # Roadmap
 
-## CWEs to implement:
+## CWE rule work
 ### CWE-470: Use of Externally-Controlled Input to Select Classes or Code ('Unsafe Reflection')
 
-#### Implementation plan
+#### Current state
+
+The rule checks supported class creation, function calls, method calls,
+callback helpers, reflection calls, and class lookups. The PHP configuration
+checks PHP request input. The Laravel configuration also checks supported
+Laravel request input. The full extension enables the Laravel configuration.
+The [rule document](src/Rules/Cwe470/Cwe470Rule.md) lists the supported
+patterns, protections, and limits.
+
+The rule checks callback selectors unpacked from supported literal arrays.
+It can follow helper arguments into supported same-file callback bodies.
+It does not unpack array variables item by item. When a helper call has one
+unpacked array variable, it can report tracked request input in the whole
+array at 50% probability. Input in a forwarded argument can cause this report.
+Array item changes and references can cause missed or outdated reports.
+
+#### Future implementation plan
 
 Extend the rule to report other cases where external input selects a class or
 code to run. Use the shared request-input and flow helpers where they apply.
@@ -37,8 +53,8 @@ Build the rule in these stages:
 2. Extend flow tracking for unsupported calls and flow paths where the rule
    can support them. Keep facts separate for each scope and call. Document
    paths that remain unsupported; do not treat them as safe.
-3. Add function and method selection. Do not treat `is_callable()` or
-   `method_exists()` as proof that a target is approved.
+3. Extend function and method selection to additional supported forms. Do not
+   treat `is_callable()` or `method_exists()` as proof that a target is approved.
 4. Assess reflection property and parameter access. Add a pattern only when
    its effect is within CWE-470 and the rule can explain the risk.
 5. Extend class lookup and autoloading checks to other operations. Track
@@ -72,19 +88,41 @@ the value that selects the function or method to call.
    metadata, fingerprint changes, and both configurations. Document each
    pattern's limits before it is enabled.
 
-#### Reflection
+   #### Safe array-variable unpacking
+
+   This work is planned. The rule does not yet resolve array-variable items.
+
+   1. Track each supported array item at the time the array is assigned. A later
+      change to a source variable must not change the stored item facts.
+   2. Track supported array copies and known-key changes with PHP value and key
+      rules. Do not keep precise facts after a change, reference, escape, or
+      operation that the rule cannot track safely.
+   3. Use the resolved callback item for callback selection. Use the other
+      resolved items to follow arguments into supported same-file callback bodies.
+      Do not report a callback only because a forwarded item contains input.
+   4. For unresolved forms, consider a lower-probability report only when the
+      rule can identify request input. Explain that input in another item can
+      cause a false positive. Do not treat an unreported array as safe.
+   5. Test assignments, copies, key order, named and numeric keys, changes,
+      unsets, references, scopes, closures, callback-body flow, and unsupported
+      forms. Check PHP and Laravel sources, report scores, filters, and ignore
+      annotations. Document the forms that remain unsupported.
+
+   #### Reflection
 
 Extend reflection receiver and constructor argument tracking only where the
 rule can identify the selected target. Assess property and parameter metadata
 selection and access separately. See the rule document for the current limits.
 
 #### ReflectionProperty
-  * Detect `ReflectionProperty($className, $propertyName)` with direct request input.
-  * Detect `ReflectionProperty::getValue($object)` with direct request input.
-  * Detect `ReflectionProperty::setValue($object, $value)` with direct request input.
+The rule already checks the class selector for a lookup that can trigger
+autoloading. Assess property selection and `getValue()` and `setValue()`
+separately before adding reports for those operations.
 
 #### ReflectionParameter
-  * Detect `ReflectionParameter($functionName, $parameterName)` with direct request input.
+The rule already checks a class selector in a supported literal callable array
+for a lookup that can trigger autoloading. Assess function and parameter
+selection separately before adding reports for those values.
 
 ### Samples:
 
@@ -95,8 +133,7 @@ Direct user input to class name:
 ```php
 // unsafe: direct user input to class name
 $action = $_POST['action'] ?? '';
-if (!class_exists($action)) // class exists has autoload implications
-// If the requested class has not already been defined, PHP attempts to load it using registered autoloaders.
+if (!class_exists($action)) { // The lookup can trigger autoloading.
     http_response_code(400);
     exit('Invalid action');
 }
@@ -118,8 +155,7 @@ class_exists($_GET['class']); // the second parameter (autoload) of class_exists
 ```php
 // unsafe: direct user input to class name
 $action = $_POST['action'] ?? '';
-if (!class_exists($action)) // class exists has autoload implications
-// If the requested class has not already been defined, PHP attempts to load it using registered autoloaders.
+if (!class_exists($action)) { // The lookup can trigger autoloading.
     http_response_code(400);
     exit('Invalid action');
 }
@@ -201,6 +237,9 @@ Here, `new $class()` runs `__construct()` before `instanceof` rejects the object
 
 
 #### *probably* safe:
+These examples show possible protections. The rule does not verify every
+allow-list form shown here. See the rule document for the forms it accepts.
+
 Fixed map lookup before instantiation:
 
 ```php

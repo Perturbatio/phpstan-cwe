@@ -373,6 +373,24 @@ it('checks unpacked CWE-470 callback selectors in each configuration', function 
     ['tests/fixtures/shared/extension.neon', [9, 10, 11, 11, 12, 13, 17, 19, 20, 28]],
 ]);
 
+it('reports uncertain CWE-470 callback arrays in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/callback-uncertain-unpacking.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/callback-uncertain-unpacking.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('may select a callback', 'Severity: high.', 'Probability: 50%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [12, 14]],
+    ['config/cwe470-laravel.neon', [12, 14, 19]],
+    ['tests/fixtures/shared/extension.neon', [12, 14, 19]],
+]);
+
 it('follows CWE-470 callback helper arguments in each configuration', function (string $config): void {
     $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/callback-flow.php', true);
     $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/callback-flow.php';

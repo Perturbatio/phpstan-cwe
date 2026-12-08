@@ -18,7 +18,15 @@ The rule checks the callable argument of `call_user_func`,
 `forward_static_call_array`. It checks positional and named callback
 arguments, including arguments unpacked from a supported literal array. For
 a literal two-item callable array, it checks the class or object and the
-method separately. Input in the other arguments does not select the callback.
+method separately. For supported callback selectors, input in forwarded
+arguments does not select the callback.
+
+When the only helper argument is an unpacked array variable, the rule checks
+the tracked facts for the whole variable. It does not check the individual
+items. It can report known request input even when the input is only a
+forwarded argument. It does not report an unknown array without tracked
+request input. A lack of a report does not mean that the callback is safe.
+
 The rule also follows helper arguments into supported same-file functions,
 methods, and local closure variables when the target can be resolved.
 
@@ -55,9 +63,11 @@ when the autoload option is known to be false. For `is_a`, string input is
 disabled by default. For `is_subclass_of`, string input is enabled by
 default. An unknown option can cause a report.
 
-The rule gives each report a **high** severity and a probability score of
-**80**. Severity describes possible harm. Probability estimates confidence
-in the finding; it is not a measured probability of an attack.
+The rule gives each report a **high** severity. The probability score is
+**80**, except for the whole-variable check of a single unpacked helper
+argument, which has a score of **50**. Severity describes possible harm.
+Probability estimates confidence in the finding; it is not a measured
+probability of an attack.
 
 Unsafe PHP:
 
@@ -128,6 +138,7 @@ Use `config/cwe470.neon` for PHP request input. Use
 `config/cwe470-laravel.neon` to also check Laravel request input. The full
 extension enables the Laravel version. Set `phpstanCwe.minProbability` to
 filter findings below a selected score. The default is `0`.
+For example, a minimum of `51` filters out the 50% whole-array reports.
 
 Each finding has the identifier `phpstanCwe.cwe470`. The
 [ignore annotation guide](../../Ignore/CweIgnore.md) explains how to suppress
@@ -148,12 +159,18 @@ a checked finding with its fingerprint.
   or method-name lookup.
 - Callback helper calls support unpacking from literal arrays with distinct
   literal keys, including nested literal arrays and numeric string keys.
-  Negative integer keys, array variables, and references are not supported.
-  For a literal
-  callable array, the rule separates the class and method only when the array
-  has exactly two items with integer keys `0` and `1`. For other array forms,
-  it checks the full expression; input in a key can cause a report. It does
-  follows helper arguments only into known same-file function names, supported
+  Negative integer keys and references are not supported. When the call has
+  one argument and that argument unpacks a simple variable, the rule checks
+  the whole variable at 50%. It does not do this whole-variable check for
+  multiple arguments, properties, or dynamic variables. The check cannot
+  distinguish a callback from a forwarded argument, so a safe callback can
+  cause a report. Array item writes, unsets, reference changes, and other
+  unsupported flows can cause missed or outdated reports. The rule does not
+  unpack the array variable or follow its items into callback bodies.
+  For a literal callable array, the rule separates the class and method only
+  when the array has exactly two items with integer keys `0` and `1`. For
+  other array forms, it checks the full expression; input in a key can cause
+  a report. It follows helper arguments only into known same-file functions, supported
   methods in literal callable arrays, and local closure variables. The
   `_array` helpers require a literal argument array. It checks built-in
   helpers, not shadowed functions.

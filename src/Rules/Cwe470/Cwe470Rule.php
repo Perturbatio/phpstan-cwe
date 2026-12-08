@@ -124,7 +124,7 @@ final class Cwe470Rule implements Rule
         }
         $findings = [];
         foreach (LocalAssignmentFlow::sinks(Cwe470FunctionFlow::expand($flowEvents), $this->resolveFacts(...)) as [$event, $facts]) {
-            $facts = in_array($event['pattern'] ?? null, ['function', 'object-method', 'static-method', 'callback', 'callback-method'], true) ? $facts['method'] : $facts['ordinary'];
+            $facts = in_array($event['pattern'] ?? null, ['function', 'object-method', 'static-method', 'callback', 'callback-method', 'callback-uncertain'], true) ? $facts['method'] : $facts['ordinary'];
             if ($facts === []) {
                 continue;
             }
@@ -159,10 +159,11 @@ final class Cwe470Rule implements Rule
                         'callback' => 'Request input selects a callback to call. Select a callback from a fixed allow-list.',
                         'callback-class' => 'Request input selects a class for a callback. Select a class from a fixed allow-list.',
                         'callback-method' => 'Request input selects a callback method to call. Select a method from a fixed allow-list.',
+                        'callback-uncertain' => 'Request input may select a callback from an unpacked array. Check the callback against a fixed allow-list.',
                         default => 'Request input selects a class to instantiate. Select a class from a fixed allow-list.',
                     },
                     'high',
-                    self::PROBABILITY,
+                    $pattern === 'callback-uncertain' ? 50 : self::PROBABILITY,
                 );
             }
         }

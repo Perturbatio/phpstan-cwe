@@ -93,6 +93,121 @@ it('checks callback selectors in unpacked literal arguments', function (bool $la
     return ['PHP' => [false, $expected], 'Laravel' => [true, [...$expected, [$callback, 13]]]];
 });
 
+it('reports known input in unresolved callback argument arrays', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/callback-uncertain-unpacking.php'], $expected);
+})->with(function (): array {
+    $message = 'CWE-470: Request input may select a callback from an unpacked array. Check the callback against a fixed allow-list. Severity: high. Probability: 50%. https://cwe.mitre.org/data/definitions/470.html';
+
+    return [
+        'PHP' => [false, [[$message, 12], [$message, 14]]],
+        'Laravel' => [true, [[$message, 12], [$message, 14], [$message, 19]]],
+    ];
+});
+
+it('records only a single unpacked variable for an unresolved built-in callback helper', function (string $code, bool $isUncertain): void {
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturnCallback(static fn (Node\Name $name): ?string => $name->toString() === 'missing' ? null : $name->toString());
+    $event = (new Cwe470Collector($provider, new ClassInstantiationPattern()))->processNode($node, $scope);
+    expect(($event['sinks'][0]['pattern'] ?? null) === 'callback-uncertain')->toBe($isUncertain);
+    if ($isUncertain) {
+        expect($event['sinks'][0]['variables'])->toBe(['arguments'])
+            ->and($event['sinks'][0]['targetIdentity'])->toBe(strtolower($node->name->toString()));
+    }
+})->with([
+    ['call_user_func(...$arguments)', true],
+    ['CALL_USER_FUNC_ARRAY(...$arguments)', true],
+    ['forward_static_call(...$arguments)', true],
+    ['forward_static_call_array(...$arguments)', true],
+    ['call_user_func(...$arguments, ...$other)', false],
+    ['call_user_func("strlen", ...$arguments)', false],
+    ['call_user_func(...[$arguments])', false],
+    ['call_user_func(...$object->arguments)', false],
+    ['call_user_func(...$$name)', false],
+    ['call_user_func(...)', false],
+    ['other(...$arguments)', false],
+    ['missing(...$arguments)', false],
+]);
+
+it('records the complete uncertain callback event', function (): void {
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php call_user_func(...$arguments);')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturn('call_user_func');
+    $offset = $node->getStartTokenPos();
+    $event = (new Cwe470Collector($provider, new ClassInstantiationPattern()))->processNode($node, $scope);
+    expect($event)->toBe([
+        'kind' => 'sinks',
+        'sinks' => [[
+            'kind' => 'sink', 'scope' => '::file', 'offset' => $offset, 'startOffset' => $offset, 'line' => 1,
+            'expression' => '$arguments', 'request' => false, 'variables' => ['arguments'],
+            'pattern' => 'callback-uncertain', 'targetIdentity' => 'call_user_func',
+        ]],
+        'calls' => [[
+            'kind' => 'namedCall', 'scope' => '::file', 'offset' => $offset,
+            'target' => '::call_user_func', 'fallback' => '::call_user_func', 'arguments' => null,
+        ]],
+    ]);
+});
+
+it('does not treat other expressions with a name as unpacked variables', function (): void {
+    $expression = new class () extends Node\Expr {
+        public string $name = 'arguments';
+
+        public function getSubNodeNames(): array
+        {
+            return ['name'];
+        }
+
+        public function getType(): string
+        {
+            return 'Expr_Test';
+        }
+    };
+    $call = new Node\Expr\FuncCall(new Node\Name('call_user_func'), [new Node\Arg($expression, unpack: true)]);
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturn('call_user_func');
+    $event = (new Cwe470Collector($provider, new ClassInstantiationPattern()))->processNode($call, $this->createStub(Scope::class));
+    expect($event['kind'])->toBe('namedCall');
+});
+
+it('does not use ordinary facts for an uncertain callback when a method map is fixed', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/callback-uncertain-unpacking.php';
+    $assignment = ['kind' => 'assignment', 'scope' => '::file', 'offset' => 1, 'startOffset' => 1,
+        'variable' => 'arguments', 'expression' => '$arguments', 'request' => true, 'variables' => [], 'methodMapSafe' => true];
+    $sink = ['kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10,
+        'line' => 4, 'expression' => '$arguments', 'request' => false, 'variables' => ['arguments'],
+        'pattern' => 'callback-uncertain'];
+    $node = new CollectedDataNode([$file => [Cwe470Collector::class => [$assignment, $sink]]], false);
+    expect((new Cwe470Rule())->processNode($node, $this->createStub(Scope::class)))->toBe([]);
+});
+
+it('filters uncertain callback reports and matches their ignore annotations', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/callback-uncertain-unpacking.php';
+    $assignment = ['kind' => 'assignment', 'scope' => '::file', 'offset' => 1, 'startOffset' => 1,
+        'variable' => 'arguments', 'expression' => '$arguments = [$_GET["callback"]]', 'request' => true, 'variables' => []];
+    $sink = ['kind' => 'sink', 'scope' => '::file', 'offset' => 10, 'startOffset' => 10,
+        'line' => 4, 'expression' => '$arguments', 'request' => false, 'variables' => ['arguments'],
+        'pattern' => 'callback-uncertain', 'targetIdentity' => 'call_user_func'];
+    $node = new CollectedDataNode([$file => [Cwe470Collector::class => [$assignment, $sink]]], false);
+    $scope = $this->createStub(Scope::class);
+    $finding = (new Cwe470Rule(50))->processNode($node, $scope)[0];
+    $fingerprint = $finding->getMetadata()['fingerprint'];
+    $annotation = ['cwe' => 470, 'file' => $file, 'line' => 3, 'startOffset' => 9, 'endOffset' => 11,
+        'startLine' => 4, 'endLine' => 4, 'fingerprint' => $fingerprint, 'reason' => 'Approved callback'];
+    $annotated = new CollectedDataNode([$file => [Cwe470Collector::class => [$assignment, $sink], CweIgnoreCollector::class => [[$annotation]]]], false);
+
+    expect($finding->getIdentifier())->toBe('phpstanCwe.cwe470')
+        ->and($finding->getLine())->toBe(4)
+        ->and($finding->getMetadata())->toMatchArray(['cwe' => 470, 'severity' => 'high', 'probability' => 50, 'url' => 'https://cwe.mitre.org/data/definitions/470.html'])
+        ->and($fingerprint)->toBe(CweFingerprint::make(470, [$file, '::file', 'callback-uncertain', 'call_user_func', '$arguments', '$arguments = [$_GET["callback"]]']))
+        ->and((new Cwe470Rule(51))->processNode($node, $scope))->toBe([])
+        ->and((new Cwe470Rule())->processNode($annotated, $scope))->toBe([])
+        ->and((new Cwe470Rule(51))->processNode($annotated, $scope))->toBe([]);
+});
+
 it('follows callback helper arguments into known same-file functions and closures', function (bool $laravel): void {
     $this->checkLaravelInput = $laravel;
     $message = 'CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';

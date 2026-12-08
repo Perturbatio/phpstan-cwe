@@ -16,7 +16,7 @@ use PHPStan\Type\ObjectType;
 
 /**
  * @phpstan-type Cwe470Assignment array{kind: 'assignment', scope: string, offset: int, startOffset: int, variable: string, expression: string, request: bool, variables: list<string>, sourceScope?: string, callableOffset?: int, callableVariable?: string, fixedMapOffset?: int, fixedMapPrevious?: string, methodMapOffset?: int, methodMapSafe?: bool, methodMapPrevious?: string}
- * @phpstan-type Cwe470Sink array{kind: 'sink', scope: string, offset: int, startOffset: int, line: int, expression: string, request: bool, variables: list<string>, reportOffset?: int, reportScope?: string, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool, targetIdentity?: string, pattern?: 'function'|'reflection-class'|'reflection-function'|'reflection-method'|'reflection-lookup'|'autoload'|'object-method'|'static-method'|'static-class'|'callback'|'callback-class'|'callback-method'}
+ * @phpstan-type Cwe470Sink array{kind: 'sink', scope: string, offset: int, startOffset: int, line: int, expression: string, request: bool, variables: list<string>, reportOffset?: int, reportScope?: string, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool, targetIdentity?: string, pattern?: 'function'|'reflection-class'|'reflection-function'|'reflection-method'|'reflection-lookup'|'autoload'|'object-method'|'static-method'|'static-class'|'callback'|'callback-class'|'callback-method'|'callback-uncertain'}
  * @phpstan-type Cwe470SinkGroup array{kind: 'sinks', sinks: list<Cwe470Sink>, calls?: list<Cwe470NamedCall>, callbackCalls?: list<Cwe470NamedCall|Cwe470VariableCall>, shadow?: string}
  * @phpstan-type Cwe470Scope array{kind: 'scope', scope: string, offset: int, endOffset: int, captures: list<string>, references?: list<string>, parameters?: list<array{name: string, supported: bool}>}
  * @phpstan-type Cwe470Call array{kind: 'call', scope: string, offset: int, arguments: list<array{variable: string, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool}>}
@@ -88,6 +88,27 @@ final class Cwe470Collector implements Collector
             ];
             $callback = CallbackHelperPattern::identify($node, $scope, $this->reflectionProvider);
             if ($callback === null) {
+                $arguments = $node->getArgs();
+                $target = $arguments[0]->value ?? null;
+                if ($resolved !== null
+                    && in_array(strtolower($resolved), ['call_user_func', 'call_user_func_array', 'forward_static_call', 'forward_static_call_array'], true)
+                    && count($arguments) === 1 && $arguments[0]->unpack
+                    && $target instanceof Expr\Variable && is_string($target->name)
+                ) {
+                    return [
+                        'kind' => 'sinks',
+                        'sinks' => [[
+                            'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                            'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
+                            'expression' => ExpressionText::of($target),
+                            'request' => false, 'variables' => [$target->name],
+                            'pattern' => 'callback-uncertain', 'targetIdentity' => strtolower($resolved),
+                        ]],
+                        'calls' => [$call],
+                        ...($node->name->isUnqualified() && $scope->getNamespace() !== null
+                            ? ['shadow' => '::' . $scope->getNamespace() . '\\' . $node->name->toString()] : []),
+                    ];
+                }
                 return $call;
             }
             $sinks = [];
