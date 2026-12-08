@@ -1,7 +1,7 @@
 # CWE-470: Use of Externally-Controlled Input to Select Classes or Code
 
 The rule checks dynamic class creation with `new`, variable function calls,
-dynamic method calls, and supported reflection calls. It reports when a supported request value selects the target,
+dynamic method calls, callback helpers, and supported reflection calls. It reports when a supported request value selects the target,
 directly or through local assignments. It also follows values captured by value with a closure `use`
 list or an arrow function. It follows arguments to an immediately invoked
 closure or arrow function, to a closure stored in a local variable, and to a
@@ -12,6 +12,15 @@ the class and are not checked.
 The function pattern checks the callable expression, not its arguments. It
 does not report the creation of a first-class callable. A call to a fixed
 function does not become a finding when its arguments contain request input.
+
+The rule checks the callable argument of `call_user_func`,
+`call_user_func_array`, `forward_static_call`, and
+`forward_static_call_array`. It checks positional and named callback
+arguments, including arguments unpacked from a supported literal array. For
+a literal two-item callable array, it checks the class or object and the
+method separately. Input in the other arguments does not select the callback.
+The rule also follows helper arguments into supported same-file functions,
+methods, and local closure variables when the target can be resolved.
 
 For object and nullsafe calls, the method pattern checks the dynamic method
 name. For static calls, it checks the dynamic class and method names separately.
@@ -59,6 +68,8 @@ new $class();
 $function = $_GET['action'];
 $function();
 
+\call_user_func($_GET['action']);
+
 $method = $_GET['action'];
 $controller->$method();
 
@@ -100,13 +111,12 @@ rule checks the file for changes, references, and other uses of the variable.
 It does not check whether the listed classes are appropriate for the
 application. A type check, `class_exists()`, or `is_callable()` does not prove
 that a class is approved.
-For method names, the rule also accepts a map with literal string values and
+For function and method names, the rule also accepts a map with literal string values and
 a literal string fallback. The map can be inline or in a local variable. The
 same checks for changes and other uses apply to local maps. This protection
-applies only to method selection, not to function or class selection. The rule
-does not check whether the listed methods are appropriate for the application.
-It does not yet verify function-name maps. It can report the function example
-even when every map value is fixed.
+applies to function, method, and callback selection, not class selection. The
+rule does not check whether the listed functions or methods are appropriate
+for the application.
 
 The PHP configuration checks `$_GET`, `$_POST`, `$_COOKIE`, and `$_REQUEST`.
 The Laravel configuration also checks the sources in the
@@ -136,12 +146,23 @@ a checked finding with its fingerprint.
 - The rule does not check autoload effects of all other operations. It does not
   report constructor-only `ReflectionFunction`, property-name, parameter-name,
   or method-name lookup.
-  It does not check callback helper targets.
-- Method-name maps must use a `??` fallback and literal string values and
-  fallback. Keys must be literal strings or integers. The local-map checks
-  and limitations are the same as for class maps below. Other method
-  allow-lists are not verified. A `method_exists()` or `is_callable()` check
-  does not prove that a method is approved.
+- Callback helper calls support unpacking from literal arrays with distinct
+  literal keys, including nested literal arrays and numeric string keys.
+  Negative integer keys, array variables, and references are not supported.
+  For a literal
+  callable array, the rule separates the class and method only when the array
+  has exactly two items with integer keys `0` and `1`. For other array forms,
+  it checks the full expression; input in a key can cause a report. It does
+  follows helper arguments only into known same-file function names, supported
+  methods in literal callable arrays, and local closure variables. The
+  `_array` helpers require a literal argument array. It checks built-in
+  helpers, not shadowed functions.
+- Function-name, method-name, and callback maps must use a `??` fallback and
+  literal string values and fallback. Keys must be literal strings or
+  integers. The local-map checks and limitations are the same as for class
+  maps below. Other function, method, and callback allow-lists are not
+  verified. A `method_exists()` or `is_callable()` check does not prove that
+  a target is approved.
 - Lookup calls and reflection constructors with unpacked arguments are not
   checked for autoloading. Dynamic function and constructor names are not
   resolved. The rule can report input tracked through an object variable even
@@ -153,14 +174,15 @@ a checked finding with its fingerprint.
   reflection constructor arguments use the general input check; it can report
   input that does not select a target. It does not follow reflection objects
   returned from functions or stored in properties.
-- Fixed class maps are recognised in class lookup and `ReflectionClass` selectors. Maps in
-  `ReflectionMethod` and `ReflectionFunction` selectors are not verified and
-  can cause a report for an input key. Object variables can also contain
+- Fixed class maps are recognised in supported class lookup selectors,
+  including `ReflectionClass`, `ReflectionMethod`, `ReflectionProperty`, and
+  `ReflectionParameter` constructors. For reflection invocation reports, maps
+  in `ReflectionMethod` and `ReflectionFunction` selectors are not verified
+  and can cause a report for an input key. Object variables can also contain
   input from their construction arguments and cause a report. A type check
   does not prove that the target is approved.
-- The function pattern does not verify function-name allow-lists or track
-  closure values passed through arguments or return values. Input in an array
-  key can cause a report when it selects a fixed callable.
+- The function pattern does not track closure values passed through arguments
+  or return values. Other function allow-list forms are not verified.
 - Fixed-map recognition requires a `??` fallback that is a fixed class name.
   Map values must be class constants, and keys must be literal strings or
   integers. It does not recognise string class names, dynamic keys in the map,
@@ -205,7 +227,7 @@ a checked finding with its fingerprint.
   closure still needs review.
 - It does not track assignments to properties or individual array keys. An
   array key that contains request input can cause a report even when the
-  selected value is fixed.
+  selected value is fixed, unless the rule verifies the map for that target.
 - It does not recognise all external sources or prove that unknown values are
   safe. It reports only input it can identify.
 - The fingerprint includes the target and tracked input assignments. Changes

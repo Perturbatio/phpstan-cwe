@@ -59,10 +59,19 @@ final class Cwe470Rule implements Rule
      */
     private function reportsForFile(string $file, array $events, array $fixedMapOffsets, CweFileReports $reports): void
     {
+        $functionScopes = [];
+        foreach ($events as $event) {
+            if ($event !== null && $event['kind'] === 'function') {
+                $functionScopes[strtolower($event['scope'])] = true;
+            }
+        }
         $expandedEvents = [];
         foreach ($events as $event) {
             if ($event !== null && $event['kind'] === 'sinks') {
-                array_push($expandedEvents, ...$event['sinks']);
+                if (!isset($event['shadow']) || !($functionScopes[strtolower($event['shadow'])] ?? false)) {
+                    array_push($expandedEvents, ...$event['sinks']);
+                    array_push($expandedEvents, ...($event['callbackCalls'] ?? []));
+                }
                 array_push($expandedEvents, ...($event['calls'] ?? []));
             } else {
                 $expandedEvents[] = $event;
@@ -115,7 +124,7 @@ final class Cwe470Rule implements Rule
         }
         $findings = [];
         foreach (LocalAssignmentFlow::sinks(Cwe470FunctionFlow::expand($flowEvents), $this->resolveFacts(...)) as [$event, $facts]) {
-            $facts = in_array($event['pattern'] ?? null, ['object-method', 'static-method'], true) ? $facts['method'] : $facts['ordinary'];
+            $facts = in_array($event['pattern'] ?? null, ['function', 'object-method', 'static-method', 'callback', 'callback-method'], true) ? $facts['method'] : $facts['ordinary'];
             if ($facts === []) {
                 continue;
             }
@@ -147,6 +156,9 @@ final class Cwe470Rule implements Rule
                         'object-method' => 'Request input selects an object method to call. Select a method from a fixed allow-list.',
                         'static-method' => 'Request input selects a static method to call. Select a method from a fixed allow-list.',
                         'static-class' => 'Request input selects a class for a static method call. Select a class from a fixed allow-list.',
+                        'callback' => 'Request input selects a callback to call. Select a callback from a fixed allow-list.',
+                        'callback-class' => 'Request input selects a class for a callback. Select a class from a fixed allow-list.',
+                        'callback-method' => 'Request input selects a callback method to call. Select a method from a fixed allow-list.',
                         default => 'Request input selects a class to instantiate. Select a class from a fixed allow-list.',
                     },
                     'high',

@@ -25,7 +25,7 @@ checks, and report creation where they apply.
 | Pattern group | First patterns to assess |
 |---------------|--------------------------|
 | Class selection and creation | More class-creation patterns and verified allow-lists |
-| Function and method selection | Callback functions, verified function maps, and more method map forms |
+| Function and method selection | More callable forms and verified map forms |
 | Property and parameter selection | `ReflectionProperty` and `ReflectionParameter`; confirm that each use can select code or cause a security impact before reporting it |
 | Class lookup and autoloading | Additional operations that can call an autoloader |
 
@@ -58,11 +58,8 @@ in the finding.
 These checks are separate from tracking an argument into a method. They check
 the value that selects the function or method to call.
 
-1. Add patterns for `call_user_func`, `call_user_func_array`,
-   `forward_static_call`, and `forward_static_call_array`. Resolve the PHP
-   function name and check the callable argument, including supported array
-   callables and named arguments. Do not report first-class callable creation
-   as an invocation.
+1. Extend callback checks to other callable and argument forms. Follow
+   arguments into callback bodies only when the target is known.
 2. Use the shared request source and flow checks. Recognise an allow-list only
    when the rule can verify every possible target. `is_callable()`,
    `method_exists()`, and a type check do not prove that a target is approved.
@@ -89,11 +86,6 @@ selection and access separately. See the rule document for the current limits.
 #### ReflectionParameter
   * Detect `ReflectionParameter($functionName, $parameterName)` with direct request input.
 
-#### Callback functions
-* Detect `call_user_func($functionName)` with direct request input.
-* Detect `call_user_func_array($functionName, $args)` with direct request input.
-* Detect `forward_static_call($functionName, $args)` with direct request input.
-* Detect `forward_static_call_array($functionName, $args)` with direct request input.
 ### Samples:
 
 #### Unsafe:

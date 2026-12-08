@@ -47,7 +47,7 @@ function exercise(Handler $handler, ExtensibleHandler $extensible, Request $requ
     $extensibleMethod = 'run';
     $extensible->$extensibleMethod($_GET['class']); // No report: Dispatch can be overridden.
     $handler->$method('Fixed'); // No report: The argument is fixed.
-    $method(); // Report: A method map does not prove a function is approved.
+    $method(); // No report: The map has fixed function names.
     new $method(); // Report: A method map does not prove a class is approved.
 }
 

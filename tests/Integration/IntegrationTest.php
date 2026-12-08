@@ -332,8 +332,58 @@ it('recognises CWE-470 method maps and follows resolved calls in each configurat
     ));
 
     expect($result['errors'])->toBe([])
-        ->and(array_column($messages, 'line'))->toBe([11, 16, 21, 41, 43, 46, 50, 51, 61, 63, 79, 83])
-        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, 12, true))
+        ->and(array_column($messages, 'line'))->toBe([11, 16, 21, 41, 43, 46, 51, 61, 63, 79, 83])
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, 11, true))
+        ->and($messages[0]['message'])->toContain('Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with(['config/cwe470.neon', 'config/cwe470-laravel.neon', 'tests/fixtures/shared/extension.neon']);
+
+it('checks CWE-470 callback helpers in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/callback-targets.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/callback-targets.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('callback', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [13, 14, 15, 16, 17, 17, 18, 24, 32, 33, 39, 46, 49, 52, 53, 55, 56, 57]],
+    ['config/cwe470-laravel.neon', [13, 14, 15, 16, 17, 17, 18, 20, 24, 32, 33, 39, 46, 49, 52, 53, 55, 56, 57]],
+    ['tests/fixtures/shared/extension.neon', [13, 14, 15, 16, 17, 17, 18, 20, 24, 32, 33, 39, 46, 49, 52, 53, 55, 56, 57]],
+]);
+
+it('checks unpacked CWE-470 callback selectors in each configuration', function (string $config, array $lines): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/callback-unpacking.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/callback-unpacking.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe($lines)
+        ->and(array_column($messages, 'ignorable'))->toBe(array_fill(0, count($lines), true))
+        ->and($messages[0]['message'])->toContain('callback', 'Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
+})->with([
+    ['config/cwe470.neon', [9, 10, 11, 11, 12, 17, 19, 20, 28]],
+    ['config/cwe470-laravel.neon', [9, 10, 11, 11, 12, 13, 17, 19, 20, 28]],
+    ['tests/fixtures/shared/extension.neon', [9, 10, 11, 11, 12, 13, 17, 19, 20, 28]],
+]);
+
+it('follows CWE-470 callback helper arguments in each configuration', function (string $config): void {
+    $result = analyseWithConfig($config, 'tests/fixtures/CWE-470/callback-flow.php', true);
+    $file = dirname(__DIR__, 2) . '/tests/fixtures/CWE-470/callback-flow.php';
+    $messages = array_values(array_filter(
+        $result['files'][$file]['messages'] ?? [],
+        static fn (array $message): bool => $message['identifier'] === 'phpstanCwe.cwe470',
+    ));
+
+    expect($result['errors'])->toBe([])
+        ->and(array_column($messages, 'line'))->toBe([9, 19, 31])
+        ->and(array_column($messages, 'ignorable'))->toBe([true, true, true])
         ->and($messages[0]['message'])->toContain('Severity: high.', 'Probability: 80%.', 'https://cwe.mitre.org/data/definitions/470.html');
 })->with(['config/cwe470.neon', 'config/cwe470-laravel.neon', 'tests/fixtures/shared/extension.neon']);
 

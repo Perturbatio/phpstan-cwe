@@ -6,6 +6,7 @@ use Perturbatio\PhpstanCwe\Ignore\CweIgnoreCollector;
 use Perturbatio\PhpstanCwe\Ignore\CweFingerprint;
 use Perturbatio\PhpstanCwe\RequestInput;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\ClassInstantiationPattern;
+use Perturbatio\PhpstanCwe\Rules\Cwe470\CallbackHelperPattern;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\ClassLookupPattern;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470Collector;
 use Perturbatio\PhpstanCwe\Rules\Cwe470\Cwe470ClosureFlow;
@@ -64,7 +65,177 @@ class Cwe470RuleTestCase extends RuleTestCase
 
 uses(Cwe470RuleTestCase::class);
 
-covers(Cwe470Rule::class, Cwe470Collector::class, Cwe470ClosureFlow::class, Cwe470FunctionFlow::class, ClassInstantiationPattern::class, ClassLookupPattern::class, DynamicMethodCallPattern::class, DynamicMethodTargets::class, FixedClassMap::class, FixedClassMapCollector::class, FixedMethodMap::class, VariableFunctionCallPattern::class, ReflectionInvocationPattern::class, RequestInput::class, \Perturbatio\PhpstanCwe\CallArguments::class, \Perturbatio\PhpstanCwe\FixedMapVerifier::class);
+covers(Cwe470Rule::class, Cwe470Collector::class, Cwe470ClosureFlow::class, Cwe470FunctionFlow::class, ClassInstantiationPattern::class, CallbackHelperPattern::class, ClassLookupPattern::class, DynamicMethodCallPattern::class, DynamicMethodTargets::class, FixedClassMap::class, FixedClassMapCollector::class, FixedMethodMap::class, VariableFunctionCallPattern::class, ReflectionInvocationPattern::class, RequestInput::class, \Perturbatio\PhpstanCwe\CallArguments::class, \Perturbatio\PhpstanCwe\FixedMapVerifier::class);
+
+it('checks callback helper targets and fixed function maps', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/callback-targets.php'], $expected);
+})->with(function (): array {
+    $callback = 'CWE-470: Request input selects a callback to call. Select a callback from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $class = 'CWE-470: Request input selects a class for a callback. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $method = 'CWE-470: Request input selects a callback method to call. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $function = 'CWE-470: Request input selects a function to call. Select a function from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $creation = 'CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $expected = [[$callback, 13], [$callback, 14], [$callback, 15], [$callback, 16], [$class, 17], [$method, 17], [$method, 18], [$callback, 24], [$function, 32], [$creation, 33], [$callback, 39], [$method, 46], [$callback, 49], [$callback, 52], [$callback, 53], [$method, 55], [$method, 56], [$callback, 57]];
+
+    return ['PHP' => [false, $expected], 'Laravel' => [true, [...$expected, [$callback, 20]]]];
+});
+
+it('checks callback selectors in unpacked literal arguments', function (bool $laravel, array $expected): void {
+    $this->checkLaravelInput = $laravel;
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/callback-unpacking.php'], $expected);
+})->with(function (): array {
+    $callback = 'CWE-470: Request input selects a callback to call. Select a callback from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $class = 'CWE-470: Request input selects a class for a callback. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $method = 'CWE-470: Request input selects a callback method to call. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $expected = [[$callback, 9], [$callback, 10], [$class, 11], [$method, 11], [$method, 12], [$callback, 17], [$callback, 19], [$callback, 20], [$callback, 28]];
+
+    return ['PHP' => [false, $expected], 'Laravel' => [true, [...$expected, [$callback, 13]]]];
+});
+
+it('follows callback helper arguments into known same-file functions and closures', function (bool $laravel): void {
+    $this->checkLaravelInput = $laravel;
+    $message = 'CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
+    $this->analyse([__DIR__ . '/../fixtures/CWE-470/callback-flow.php'], [[$message, 9], [$message, 19], [$message, 31]]);
+})->with([false, true]);
+
+it('extracts supported callback helper selectors', function (string $code, ?array $expected): void {
+    $call = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturnCallback(static fn (Node\Name $name): ?string => $name->toString() === 'missing' ? null : $name->toString());
+    $pattern = CallbackHelperPattern::identify($call, $scope, $provider);
+    expect($pattern === null ? null : [$pattern['helper'], array_keys($pattern['targets'])])->toBe($expected);
+})->with([
+    ['call_user_func($callback)', ['call_user_func', ['callback']]],
+    ['CALL_USER_FUNC_ARRAY(args: [], callback: $callback)', ['call_user_func_array', ['callback']]],
+    ['forward_static_call([$_GET["class"], $_POST["method"]])', ['forward_static_call', ['callback-class', 'callback-method']]],
+    ['forward_static_call_array([1 => "run", 0 => $class], [])', ['forward_static_call_array', ['callback-class', 'callback-method']]],
+    ['call_user_func([$class])', ['call_user_func', ['callback']]],
+    ['call_user_func([0 => $class, 0 => "run"])', ['call_user_func', ['callback']]],
+    ['call_user_func(["class" => $class, "run"])', ['call_user_func', ['callback']]],
+    ['call_user_func(["0" => $class, 1 => "run"])', ['call_user_func', ['callback']]],
+    ['call_user_func([1 => "run"])', ['call_user_func', ['callback']]],
+    ['call_user_func([0 => $class, 1 => "run", 2 => "extra"])', ['call_user_func', ['callback']]],
+    ['call_user_func([$key => $class, "run"])', ['call_user_func', ['callback']]],
+    ['call_user_func([...$values])', ['call_user_func', ['callback']]],
+    ['call_user_func([&$class, "run"])', ['call_user_func', ['callback']]],
+    ['call_user_func(callback: $callback, callback: $other)', null],
+    ['call_user_func(...[$callback])', ['call_user_func', ['callback']]],
+    ['call_user_func(...[], ...[$callback])', ['call_user_func', ['callback']]],
+    ['call_user_func(...["callback" => $callback], ...["argument" => "value"])', ['call_user_func', ['callback']]],
+    ['call_user_func_array(...["callback" => $callback, "args" => []])', ['call_user_func_array', ['callback']]],
+    ['forward_static_call(...[[$class, "run"]])', ['forward_static_call', ['callback-class', 'callback-method']]],
+    ['forward_static_call_array(...[["run", $method], []])', ['forward_static_call_array', ['callback-class', 'callback-method']]],
+    ['call_user_func(...["0" => $callback])', ['call_user_func', ['callback']]],
+    ['call_user_func(...[...[...[$callback]]])', ['call_user_func', ['callback']]],
+    ['call_user_func(...[...["callback" => $callback]])', ['call_user_func', ['callback']]],
+    ['call_user_func(...[...["callback" => $callback], "callback" => $other])', null],
+    ['call_user_func(...[...$arguments])', null],
+    ['call_user_func(...[$key => $callback])', null],
+    ['call_user_func(...[&$callback])', null],
+    ['call_user_func($callback, ...$arguments)', null],
+    ['call_user_func(...["callback" => $callback], ...["callback" => $other])', null],
+    ['call_user_func(...$arguments)', null],
+    ['call_user_func(...)', null],
+    ['call_user_func()', null],
+    ['other($callback)', null],
+    ['missing($callback)', null],
+    ['$function($callback)', null],
+    ['Other\call_user_func($callback)', null],
+]);
+
+it('records callback selector and original call events', function (): void {
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php call_user_func($_GET["callback"], "argument");')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturn('call_user_func');
+    $collector = new Cwe470Collector($provider, new ClassInstantiationPattern());
+    $offset = $node->getStartTokenPos();
+    expect($collector->processNode($node, $scope))->toBe([
+        'kind' => 'sinks',
+        'sinks' => [[
+            'kind' => 'sink', 'scope' => '::file', 'offset' => $offset, 'startOffset' => $offset, 'line' => 1,
+            'expression' => '$_GET["callback"]', 'request' => true, 'variables' => [],
+            'pattern' => 'callback', 'targetIdentity' => 'call_user_func',
+        ]],
+        'calls' => [[
+            'kind' => 'namedCall', 'scope' => '::file', 'offset' => $offset, 'target' => '::call_user_func',
+            'fallback' => '::call_user_func', 'arguments' => [
+                ['name' => null, 'expression' => '$_GET["callback"]', 'request' => true, 'variables' => []],
+                ['name' => null, 'expression' => '"argument"', 'request' => false, 'variables' => []],
+            ],
+        ]],
+    ]);
+});
+
+it('records supported callback body calls', function (string $code, ?array $expected): void {
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturnCallback(static function (Node\Expr $expression) {
+        return match (true) {
+            $expression instanceof Node\Scalar\String_ => new ConstantStringType($expression->value),
+            $expression instanceof Node\Expr\Variable && $expression->name === 'object' => new ObjectType('Handler'),
+            $expression instanceof Node\Expr\Variable && $expression->name === 'dynamic' => new ConstantStringType('Handler'),
+            default => new MixedType(),
+        };
+    });
+    $scope->method('resolveName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturnCallback(static fn (Node\Name $name): string => $name->toString());
+    $event = (new Cwe470Collector($provider, new ClassInstantiationPattern()))->processNode($node, $scope);
+    $calls = $event['callbackCalls'] ?? null;
+    $actual = $calls === null ? null : array_map(static fn (array $call): array => [
+        $call['kind'], $call['target'] ?? $call['variable'], $call['requireFixed'] ?? false,
+        array_map(static fn (array $argument): array => [$argument['name'], $argument['request']], $call['arguments']),
+    ], $calls);
+    expect($actual)->toBe($expected);
+})->with([
+    ['call_user_func("\\\\target", $_GET["class"])', [['namedCall', '::target', false, [[null, true]]]]],
+    ['call_user_func($callback, class: $_GET["class"])', [['variableCall', 'callback', false, [['class', true]]]]],
+    ['call_user_func_array("target", ["class" => $_GET["class"]])', [['namedCall', '::target', false, [['class', true]]]]],
+    ['forward_static_call_array(args: [$_GET["class"]], callback: "target")', [['namedCall', '::target', false, [[null, true]]]]],
+    ['call_user_func_array("target", $arguments)', null],
+    ['call_user_func_array("target")', null],
+    ['call_user_func_array("target", wrong: [])', null],
+    ['call_user_func_array("target", [$_GET["class"]], [])', null],
+    ['call_user_func_array("target", [...$arguments])', null],
+    ['call_user_func([Handler::class, "run"], $_GET["class"])', [['namedCall', 'Handler::run', false, [[null, true]]]]],
+    ['call_user_func([Handler::CLASS, "run"], $_GET["class"])', [['namedCall', 'Handler::run', false, [[null, true]]]]],
+    ['call_user_func([$dynamic::class, "run"], $_GET["class"])', null],
+    ['call_user_func([Handler::{$dynamic}, "run"], $_GET["class"])', null],
+    ['call_user_func(["\\\\Handler", "run"], $_GET["class"])', [['namedCall', 'Handler::run', false, [[null, true]]]]],
+    ['call_user_func([$object, "run"], $_GET["class"])', [['namedCall', 'Handler::run', true, [[null, true]]]]],
+    ['call_user_func([$object, $_GET["method"]], $_GET["class"])', null],
+    ['call_user_func($_GET["callback"], $_GET["class"])', null],
+]);
+
+it('keeps callback selector fingerprints separate and ignores only the matched finding', function (): void {
+    $file = __DIR__ . '/../fixtures/CWE-470/callback-targets.php';
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new MixedType());
+    $provider = $this->createStub(ReflectionProvider::class);
+    $provider->method('resolveFunctionName')->willReturn('call_user_func');
+    $collector = new Cwe470Collector($provider, new ClassInstantiationPattern());
+    $node = (new ParserFactory())->createForHostVersion()->parse('<?php call_user_func([$_GET["class"], $_POST["method"]]);')[0]->expr;
+    $event = $collector->processNode($node, $scope);
+    $rule = new Cwe470Rule();
+    $findings = $rule->processNode(new CollectedDataNode([$file => [Cwe470Collector::class => [$event]]], false), $scope);
+    $offset = $node->getStartTokenPos();
+    $annotation = ['cwe' => 470, 'file' => $file, 'line' => 1, 'startOffset' => $offset,
+        'endOffset' => $offset + 1, 'startLine' => 1, 'endLine' => 1,
+        'fingerprint' => $findings[0]->getMetadata()['fingerprint'], 'reason' => 'Approved class'];
+    $remaining = $rule->processNode(new CollectedDataNode([$file => [
+        Cwe470Collector::class => [$event], CweIgnoreCollector::class => [[$annotation]],
+    ]], false), $scope);
+
+    expect($findings)->toHaveCount(2)
+        ->and($findings[0]->getIdentifier())->toBe('phpstanCwe.cwe470')
+        ->and($findings[0]->getMetadata())->toMatchArray(['cwe' => 470, 'severity' => 'high', 'probability' => 80, 'url' => 'https://cwe.mitre.org/data/definitions/470.html'])
+        ->and($findings[0]->getMetadata()['fingerprint'])->not->toBe($findings[1]->getMetadata()['fingerprint'])
+        ->and($remaining)->toHaveCount(1)
+        ->and($remaining[0]->getMetadata()['fingerprint'])->toBe($findings[1]->getMetadata()['fingerprint']);
+});
 
 it('recognises fixed method maps and follows resolved method arguments', function (bool $laravel, array $expected): void {
     $this->checkLaravelInput = $laravel;
@@ -72,8 +243,7 @@ it('recognises fixed method maps and follows resolved method arguments', functio
 })->with(function (): array {
     $class = 'CWE-470: Request input selects a class to instantiate. Select a class from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
     $method = 'CWE-470: Request input selects an object method to call. Select a method from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
-    $function = 'CWE-470: Request input selects a function to call. Select a function from a fixed allow-list. Severity: high. Probability: 80%. https://cwe.mitre.org/data/definitions/470.html';
-    $expected = [[$class, 11], [$class, 16], [$class, 21], [$method, 41], [$method, 43], [$method, 46], [$function, 50], [$class, 51], [$method, 61], [$method, 63], [$method, 79], [$class, 83]];
+    $expected = [[$class, 11], [$class, 16], [$class, 21], [$method, 41], [$method, 43], [$method, 46], [$class, 51], [$method, 61], [$method, 63], [$method, 79], [$class, 83]];
 
     return ['PHP' => [false, $expected], 'Laravel' => [true, $expected]];
 });

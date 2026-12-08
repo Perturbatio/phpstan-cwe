@@ -16,8 +16,8 @@ use PHPStan\Type\ObjectType;
 
 /**
  * @phpstan-type Cwe470Assignment array{kind: 'assignment', scope: string, offset: int, startOffset: int, variable: string, expression: string, request: bool, variables: list<string>, sourceScope?: string, callableOffset?: int, callableVariable?: string, fixedMapOffset?: int, fixedMapPrevious?: string, methodMapOffset?: int, methodMapSafe?: bool, methodMapPrevious?: string}
- * @phpstan-type Cwe470Sink array{kind: 'sink', scope: string, offset: int, startOffset: int, line: int, expression: string, request: bool, variables: list<string>, reportOffset?: int, reportScope?: string, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool, targetIdentity?: string, pattern?: 'function'|'reflection-class'|'reflection-function'|'reflection-method'|'reflection-lookup'|'autoload'|'object-method'|'static-method'|'static-class'}
- * @phpstan-type Cwe470SinkGroup array{kind: 'sinks', sinks: list<Cwe470Sink>, calls?: list<Cwe470NamedCall>}
+ * @phpstan-type Cwe470Sink array{kind: 'sink', scope: string, offset: int, startOffset: int, line: int, expression: string, request: bool, variables: list<string>, reportOffset?: int, reportScope?: string, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool, targetIdentity?: string, pattern?: 'function'|'reflection-class'|'reflection-function'|'reflection-method'|'reflection-lookup'|'autoload'|'object-method'|'static-method'|'static-class'|'callback'|'callback-class'|'callback-method'}
+ * @phpstan-type Cwe470SinkGroup array{kind: 'sinks', sinks: list<Cwe470Sink>, calls?: list<Cwe470NamedCall>, callbackCalls?: list<Cwe470NamedCall|Cwe470VariableCall>, shadow?: string}
  * @phpstan-type Cwe470Scope array{kind: 'scope', scope: string, offset: int, endOffset: int, captures: list<string>, references?: list<string>, parameters?: list<array{name: string, supported: bool}>}
  * @phpstan-type Cwe470Call array{kind: 'call', scope: string, offset: int, arguments: list<array{variable: string, expression: string, request: bool, variables: list<string>, fixedMapOffset?: int, methodMapOffset?: int, methodMapSafe?: bool}>}
  * @phpstan-type Cwe470Function array{kind: 'function', scope: string, offset: int, parameters: list<array{name: string, supported: bool}>, fixedDispatch?: bool}
@@ -77,7 +77,7 @@ final class Cwe470Collector implements Collector
             $namespacedName = $node->name->getAttribute('namespacedName');
             $target = $namespacedName instanceof Node\Name ? $namespacedName->toString() : ($resolved ?? $node->name->toString());
             $lookup = ClassLookupPattern::identify($node, $scope, $this->reflectionProvider);
-            return [
+            $call = [
                 'kind' => 'namedCall',
                 'scope' => $scopeName,
                 'offset' => $node->getStartTokenPos(),
@@ -85,6 +85,28 @@ final class Cwe470Collector implements Collector
                 'fallback' => $resolved === null ? null : '::' . $resolved,
                 'arguments' => $this->namedArguments($node, $scope),
                 ...($lookup === null ? [] : ['targetSink' => $this->lookupSink($node, $lookup, $scopeName, $scope)]),
+            ];
+            $callback = CallbackHelperPattern::identify($node, $scope, $this->reflectionProvider);
+            if ($callback === null) {
+                return $call;
+            }
+            $sinks = [];
+            foreach ($callback['targets'] as $pattern => $callbackTarget) {
+                $sinks[] = [
+                    'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                    'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
+                    'expression' => ExpressionText::of($callbackTarget),
+                    ...$this->expressionFacts($callbackTarget, $scope, $pattern === 'callback-class'),
+                    'pattern' => $pattern, 'targetIdentity' => $callback['helper'],
+                ];
+            }
+
+            $callbackCalls = $this->callbackCalls($node, $callback, $scopeName, $scope);
+            return [
+                'kind' => 'sinks', 'sinks' => $sinks, 'calls' => [$call],
+                ...($callbackCalls === [] ? [] : ['callbackCalls' => $callbackCalls]),
+                ...($node->name->isUnqualified() && $scope->getNamespace() !== null
+                    ? ['shadow' => '::' . $scope->getNamespace() . '\\' . $node->name->toString()] : []),
             ];
         }
         $methodCall = DynamicMethodCallPattern::identify($node);
@@ -352,6 +374,75 @@ final class Cwe470Collector implements Collector
         }
 
         return $arguments;
+    }
+
+    /** @param array{helper: string, callback: Expr, arguments: list<Node\Arg>, targets: array<'callback'|'callback-class'|'callback-method', Expr>} $callback
+     * @return list<Cwe470NamedCall|Cwe470VariableCall>
+     */
+    private function callbackCalls(Expr\FuncCall $call, array $callback, string $scopeName, Scope $scope): array
+    {
+        $forwarded = [];
+        foreach ($callback['arguments'] as $argument) {
+            if ($argument->value !== $callback['callback']) {
+                $forwarded[] = $argument;
+            }
+        }
+        if (str_ends_with($callback['helper'], '_array')) {
+            if (count($forwarded) !== 1 || !($forwarded[0]->name === null || $forwarded[0]->name->toString() === 'args')) {
+                return [];
+            }
+            $forwarded = CallbackArguments::expand([new Node\Arg($forwarded[0]->value, unpack: true)]);
+            if ($forwarded === null) {
+                return [];
+            }
+        }
+        $facts = [];
+        foreach ($forwarded as $argument) {
+            $facts[] = [
+                'name' => $argument->name?->toString(),
+                'expression' => ExpressionText::of($argument->value),
+                ...$this->expressionFacts($argument->value, $scope),
+            ];
+        }
+        $target = $callback['callback'];
+        if (isset($callback['targets']['callback-class'], $callback['targets']['callback-method'])) {
+            $class = $callback['targets']['callback-class'];
+            $method = $callback['targets']['callback-method'];
+            if ($class instanceof Expr\ClassConstFetch && $class->class instanceof Node\Name
+                && $class->name instanceof Node\Identifier && strtolower($class->name->toString()) === 'class'
+            ) {
+                $methodCall = new Expr\StaticCall($class->class, $method);
+            } elseif ($class instanceof Node\Scalar\String_) {
+                $methodCall = new Expr\StaticCall(new Node\Name\FullyQualified(ltrim($class->value, '\\')), $method);
+            } else {
+                $methodCall = new Expr\MethodCall($class, $method);
+            }
+            $calls = [];
+            foreach (DynamicMethodTargets::resolve($methodCall, $scope) as $resolved) {
+                $calls[] = [
+                    'kind' => 'namedCall', 'scope' => $scopeName, 'offset' => $call->getStartTokenPos(),
+                    'target' => $resolved['target'], 'fallback' => null, 'arguments' => $facts,
+                    'requireFixed' => $resolved['requireFixed'],
+                ];
+            }
+
+            return $calls;
+        }
+        if ($target instanceof Expr\Variable && is_string($target->name)) {
+            return [[
+                'kind' => 'variableCall', 'scope' => $scopeName, 'offset' => $call->getStartTokenPos(),
+                'variable' => $target->name, 'arguments' => $facts,
+            ]];
+        }
+        $type = $scope->getType($target);
+        $names = $type->getConstantStrings();
+        if (count($names) !== 1 || !$type->isString()->yes() || !$type->isConstantValue()->yes()) {
+            return [];
+        }
+        return [[
+            'kind' => 'namedCall', 'scope' => $scopeName, 'offset' => $call->getStartTokenPos(),
+            'target' => '::' . ltrim($names[0]->getValue(), '\\'), 'fallback' => null, 'arguments' => $facts,
+        ]];
     }
 
     /** @return list<string> */

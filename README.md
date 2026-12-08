@@ -108,7 +108,7 @@ See the [CWE-352 Laravel rule document](src/Rules/Cwe352/Cwe352LaravelRule.md)
 for supported route forms and limitations.
 
 Use `config/cwe470.neon` or `config/cwe470-laravel.neon` to check dynamic
-class creation, variable function calls, dynamic method calls, supported reflection calls, and
+class creation, variable function calls, dynamic method calls, callback helpers, supported reflection calls, and
 class lookups that may trigger autoloading. See the [CWE-470 rule document](src/Rules/Cwe470/Cwe470Rule.md)
 for supported flows and limitations.
 
