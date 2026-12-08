@@ -465,6 +465,22 @@ it('records resolved method calls with their target sinks and arguments', functi
     ]);
 });
 
+it('keeps dynamic calls separate from fixed calls and first-class callables', function (string $code, ?string $pattern): void {
+    $call = (new ParserFactory())->createForHostVersion()->parse('<?php ' . $code . ';')[0]->expr;
+    $scope = $this->createStub(Scope::class);
+    $scope->method('getType')->willReturn(new MixedType());
+    $event = $this->makeCollector()->processNode($call, $scope);
+    expect($event['sinks'][0]['pattern'] ?? null)->toBe($pattern);
+})->with([
+    ['$object->$method()', 'object-method'],
+    ['Example::$method()', 'static-method'],
+    ['$class::run()', 'static-class'],
+    ['$object->$method(...)', null],
+    ['$class::run(...)', null],
+    ['$object->run(...)', null],
+    ['Example::run(...)', null],
+]);
+
 it('reports dynamic method and static class targets', function (bool $laravel, array $expected): void {
     $this->checkLaravelInput = $laravel;
     $this->analyse([__DIR__ . '/../fixtures/CWE-470/method-targets.php'], $expected);

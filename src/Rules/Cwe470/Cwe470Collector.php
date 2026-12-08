@@ -130,37 +130,13 @@ final class Cwe470Collector implements Collector
                     ? ['shadow' => '::' . $scope->getNamespace() . '\\' . $node->name->toString()] : []),
             ];
         }
-        $methodCall = DynamicMethodCallPattern::identify($node);
-        if ($methodCall !== null) {
-            $sinks = [];
-            foreach ($methodCall['targets'] as $pattern => $target) {
-                $sinks[] = [
-                    'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
-                    'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
-                    'expression' => ExpressionText::of($target),
-                    ...$this->expressionFacts($target, $scope, $pattern === 'static-class'),
-                    'pattern' => $pattern, 'targetIdentity' => DynamicMethodCallPattern::identity($methodCall['call']),
-                ];
-            }
-
-            $calls = [];
-            foreach (DynamicMethodTargets::resolve($methodCall['call'], $scope) as $target) {
-                $calls[] = [
-                    'kind' => 'namedCall', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
-                    'target' => $target['target'], 'fallback' => null,
-                    'arguments' => $this->namedArguments($methodCall['call'], $scope),
-                    'requireFixed' => $target['requireFixed'],
-                ];
-            }
-
-            return ['kind' => 'sinks', 'sinks' => $sinks, ...($calls === [] ? [] : ['calls' => $calls])];
-        }
         if (($node instanceof Expr\MethodCall || $node instanceof Expr\StaticCall)
             && $node->name instanceof Node\Identifier && !$node->isFirstClassCallable()
+            && ($node instanceof Expr\MethodCall || $node->class instanceof Node\Name)
         ) {
             $targetSink = [];
             if ($node instanceof Expr\StaticCall) {
-                if (!$node->class instanceof Node\Name || strtolower($node->class->toString()) === 'static') {
+                if (strtolower($node->class->toString()) === 'static') {
                     return null;
                 }
                 $type = new ObjectType($scope->resolveName($node->class));
@@ -192,6 +168,31 @@ final class Cwe470Collector implements Collector
                 'requireFixed' => $node instanceof Expr\MethodCall || strtolower($node->class->toString()) === 'self',
                 ...$targetSink,
             ];
+        }
+        $methodCall = DynamicMethodCallPattern::identify($node);
+        if ($methodCall !== null) {
+            $sinks = [];
+            foreach ($methodCall['targets'] as $pattern => $target) {
+                $sinks[] = [
+                    'kind' => 'sink', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                    'startOffset' => $node->getStartTokenPos(), 'line' => $node->getStartLine(),
+                    'expression' => ExpressionText::of($target),
+                    ...$this->expressionFacts($target, $scope, $pattern === 'static-class'),
+                    'pattern' => $pattern, 'targetIdentity' => DynamicMethodCallPattern::identity($methodCall['call']),
+                ];
+            }
+
+            $calls = [];
+            foreach (DynamicMethodTargets::resolve($methodCall['call'], $scope) as $target) {
+                $calls[] = [
+                    'kind' => 'namedCall', 'scope' => $scopeName, 'offset' => $node->getStartTokenPos(),
+                    'target' => $target['target'], 'fallback' => null,
+                    'arguments' => $this->namedArguments($methodCall['call'], $scope),
+                    'requireFixed' => $target['requireFixed'],
+                ];
+            }
+
+            return ['kind' => 'sinks', 'sinks' => $sinks, ...($calls === [] ? [] : ['calls' => $calls])];
         }
         if ($node instanceof Expr\FuncCall && ($node->name instanceof Expr\Closure || $node->name instanceof Expr\ArrowFunction)
             && !$node->isFirstClassCallable()
