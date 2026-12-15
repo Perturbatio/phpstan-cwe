@@ -183,6 +183,7 @@ Current rules implemented:
 | CWE-78  | Command injection                              |
 | CWE-79  | Cross-site scripting (XSS)                     |
 | CWE-89  | SQL injection                                  |
+| CWE-94  | PHP code injection (write to file) |
 | CWE-95  | PHP evaluation of user input                   |
 | CWE-98  | Dynamic include/require filename               |
 | CWE-306 | Missing authentication for critical operations |
