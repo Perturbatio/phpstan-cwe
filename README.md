@@ -98,6 +98,12 @@ Use `config/cwe95.neon` to check PHP evaluation of PHP code including user provi
 [CWE-95 rule document](src/Rules/Cwe95/Cwe95Rule.md) for ratings, limitations,
 and fingerprint-based ignore annotations.
 
+Use `config/cwe94.neon` to check writes of PHP code to known PHP file paths
+and request input written to files that are included as PHP.
+Use `config/cwe94-laravel.neon` to also check Laravel storage and request
+input. See the [CWE-94 rule document](src/Rules/Cwe94/Cwe94Rule.md) for its
+ratings and limitations.
+
 Use `config/cwe98.neon` to check dynamic PHP include and require filenames.
 See the [CWE-98 rule document](src/Rules/Cwe98/Cwe98Rule.md) for ratings and
 limitations.
