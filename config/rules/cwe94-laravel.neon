@@ -1,0 +1,7 @@
+includes:
+    - cwe94.neon
+
+services:
+    phpstanCwe.cwe94Collector:
+        arguments:
+            checkLaravel: true

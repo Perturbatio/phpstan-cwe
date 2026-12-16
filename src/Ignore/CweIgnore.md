@@ -14,7 +14,7 @@ in PHP code.
 shell_exec($command);
 ```
 
-- `cweNN` is the CWE number of the rule: `cwe22`, `cwe78`, `cwe79`, `cwe89`, `cwe95`,
+- `cweNN` is the CWE number of the rule: `cwe22`, `cwe78`, `cwe79`, `cwe89`, `cwe94`, `cwe95`,
   `cwe98`, `cwe306`, `cwe352`, or `cwe470`.
 - `<fingerprint>` is the 64-character hash from the report tip. Copy it from
   the tip. A fingerprint is lower-case hexadecimal.
@@ -59,6 +59,7 @@ change it.
 | CWE-79 PHP | Function or method name, closure position, and printed expression |
 | CWE-79 Blade | Normalised raw echo expression |
 | CWE-89 | Function or method name, sink expression, and the kind (direct or Laravel). Laravel findings also use the status of the value |
+| CWE-94 | Function or method name, closure position, sink expression, detected input and constant facts, decoded-data evidence, tracked assignment expressions, matching load evidence for a 75% finding, and the included-input finding type and path |
 | CWE-95 | Function or method name, closure position, `eval()` expression, input sources, and method calls that assign unknown values that reach `eval()` |
 | CWE-98 | Include expression, scope, request sources, and probability score |
 | CWE-306 | Route method and arguments (not the handler), handler, and critical operation |
@@ -71,7 +72,7 @@ change it.
 - A change to the checked expression or to the detected facts creates a new
   fingerprint. The old annotation is then reported as stale.
 - A closure is part of the identity only where the rule documents it (CWE-79
-  PHP and CWE-95).
+  PHP, CWE-94, and CWE-95).
 - In PHP, the package does not check the reason of a native PHPStan annotation.
   Native PHPStan annotations, baselines, and `ignoreErrors` can still hide a finding
   without a fingerprint or a reason.
